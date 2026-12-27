@@ -13,6 +13,7 @@ import {
 } from "@/lib/admin-booking-filters";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
+import { AdminOccurrenceReassignment } from "@/components/portals/admin-occurrence-reassignment";
 
 const weekdayNames = [
   "",
@@ -52,7 +53,19 @@ export function bookingScheduleLabel(booking: AdminBooking) {
   return `Weekly · ${weekdaysLabel} · From ${startDate}`;
 }
 
-function BookingCard({ booking }: { booking: AdminBooking }) {
+type AuditEntry =
+  Database["public"]["Tables"]["booking_occurrence_assignment_audit"]["Row"];
+type Cook = { id: string; display_name: string; is_active: boolean };
+
+function BookingCard({
+  booking,
+  cooks,
+  audit,
+}: {
+  booking: AdminBooking;
+  cooks: Cook[];
+  audit: AuditEntry[];
+}) {
   const selectedItems = bookingMenuItemsSnapshotSchema.parse(
     booking.selected_items,
   );
@@ -91,6 +104,8 @@ function BookingCard({ booking }: { booking: AdminBooking }) {
             {bookingScheduleLabel(booking)}
             <br />
             {booking.start_time.slice(0, 5)}–{booking.end_time.slice(0, 5)} IST
+            <br />
+            {booking.service_duration_minutes} minutes
           </dd>
         </div>
         <div>
@@ -141,6 +156,43 @@ function BookingCard({ booking }: { booking: AdminBooking }) {
             : "No menu items recorded"}
         </p>
       </div>
+      {booking.schedule_type === "recurring" &&
+        booking.status === "confirmed" && (
+          <AdminOccurrenceReassignment
+            bookingId={booking.id}
+            cooks={cooks.filter((cook) => cook.is_active)}
+          />
+        )}
+      {audit.length > 0 && (
+        <details className="border-border mt-5 border-t pt-4">
+          <summary className="text-primary cursor-pointer font-semibold">
+            Reassignment history
+          </summary>
+          <ol className="mt-4 space-y-3 text-sm">
+            {audit.map((entry) => (
+              <li key={entry.id} className="bg-muted rounded-xl p-3">
+                <p className="font-semibold">
+                  {entry.service_date}:{" "}
+                  {cooks.find((cook) => cook.id === entry.previous_cook_id)
+                    ?.display_name ?? entry.previous_cook_id}
+                  {" → "}
+                  {cooks.find((cook) => cook.id === entry.new_cook_id)
+                    ?.display_name ?? entry.new_cook_id}
+                </p>
+                <p>{entry.reason}</p>
+                <p className="text-muted-foreground mt-1 break-words">
+                  {new Intl.DateTimeFormat("en-IN", {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                    timeZone: "Asia/Kolkata",
+                  }).format(new Date(entry.created_at))}{" "}
+                  · Admin {entry.actor_id}
+                </p>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
     </article>
   );
 }
@@ -154,7 +206,22 @@ export async function AdminBookings({
   section?: "bookings" | "subscriptions";
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const filters = parseAdminBookingFilters((await searchParams) ?? {});
+  const params = (await searchParams) ?? {};
+  const filters = parseAdminBookingFilters(params);
+  const requestedExceptionPage = Number(params.exceptionPage);
+  const exceptionPage =
+    Number.isSafeInteger(requestedExceptionPage) && requestedExceptionPage > 0
+      ? Math.min(requestedExceptionPage, 100000)
+      : 1;
+  function exceptionPageHref(page: number) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (key !== "exceptionPage" && typeof value === "string")
+        query.set(key, value);
+    }
+    query.set("exceptionPage", String(page));
+    return `/admin/subscriptions?${query.toString()}`;
+  }
   const invalidDateRange = hasInvalidAdminBookingDateRange(filters);
   const bookingsResult = invalidDateRange
     ? { data: [], count: 0, error: null }
@@ -179,9 +246,180 @@ export async function AdminBookings({
     filters.to !== "";
   const sectionName =
     section === "subscriptions" ? "recurring series" : "bookings";
+  const recurringIds = bookings
+    .filter((booking) => booking.schedule_type === "recurring")
+    .map((booking) => booking.id);
+  const [cooksResult, auditResult] = recurringIds.length
+    ? await Promise.all([
+        admin
+          .from("cook_profiles")
+          .select("id, display_name, is_active")
+          .order("display_name"),
+        admin
+          .from("booking_occurrence_assignment_audit")
+          .select("*")
+          .in("booking_id", recurringIds)
+          .order("created_at", { ascending: false }),
+      ])
+    : [
+        { data: [] as Cook[], error: null },
+        { data: [] as AuditEntry[], error: null },
+      ];
+  if (cooksResult.error)
+    throw new Error("Unable to load cooks for reassignment.", {
+      cause: cooksResult.error,
+    });
+  if (auditResult.error)
+    throw new Error("Unable to load reassignment history.", {
+      cause: auditResult.error,
+    });
+
+  const exceptionsResult =
+    section === "subscriptions"
+      ? await admin
+          .from("recurring_occurrence_exceptions")
+          .select("*", { count: "exact" })
+          .eq("status", "open")
+          .order("service_date")
+          .order("booking_id")
+          .range((exceptionPage - 1) * 20, exceptionPage * 20 - 1)
+      : { data: [], error: null, count: 0 };
+  if (exceptionsResult.error) {
+    throw new Error("Unable to load recurring visit exceptions.", {
+      cause: exceptionsResult.error,
+    });
+  }
+  const exceptions = exceptionsResult.data ?? [];
+  const exceptionTotalPages = Math.max(
+    1,
+    Math.ceil((exceptionsResult.count ?? 0) / 20),
+  );
+  const exceptionBookingIds = [
+    ...new Set(exceptions.map((entry) => entry.booking_id)),
+  ];
+  const [exceptionBookings, exceptionCooks] = exceptionBookingIds.length
+    ? await Promise.all([
+        admin
+          .from("customer_bookings")
+          .select("id, customer_id, cook_name, start_time")
+          .in("id", exceptionBookingIds),
+        admin
+          .from("cook_profiles")
+          .select("id, display_name, is_active")
+          .order("display_name"),
+      ])
+    : [
+        { data: [], error: null },
+        { data: [], error: null },
+      ];
+  if (exceptionBookings.error || exceptionCooks.error) {
+    throw new Error("Unable to load exception details.", {
+      cause: exceptionBookings.error ?? exceptionCooks.error,
+    });
+  }
+  const customerIds = [
+    ...new Set(
+      (exceptionBookings.data ?? []).map((booking) => booking.customer_id),
+    ),
+  ];
+  const customers = customerIds.length
+    ? await admin
+        .from("customer_profiles")
+        .select("user_id, full_name")
+        .in("user_id", customerIds)
+    : { data: [], error: null };
+  if (customers.error) {
+    throw new Error("Unable to load exception customers.", {
+      cause: customers.error,
+    });
+  }
 
   return (
     <PortalShell kind="admin" section={section}>
+      {section === "subscriptions" && (
+        <section className="rg-card mt-6 space-y-4 p-6">
+          <h2 className="font-serif text-2xl">Visits needing attention</h2>
+          <p className="text-muted-foreground text-sm">
+            These confirmed visits need review. No booking has been cancelled.
+          </p>
+          {exceptions.length === 0 ? (
+            <p>
+              {exceptionPage === 1
+                ? "No open visit exceptions."
+                : "No exceptions on this page."}
+            </p>
+          ) : (
+            exceptions.map((entry) => {
+              const booking = exceptionBookings.data?.find(
+                (item) => item.id === entry.booking_id,
+              );
+              const cook = exceptionCooks.data?.find(
+                (item) => item.id === entry.cook_id,
+              );
+              const customer = customers.data?.find(
+                (item) => item.user_id === booking?.customer_id,
+              );
+              return (
+                <article
+                  key={`${entry.booking_id}-${entry.service_date}`}
+                  className="border-border rounded-xl border p-4"
+                >
+                  <p className="font-semibold break-words">
+                    {new Intl.DateTimeFormat("en-IN", {
+                      dateStyle: "medium",
+                      timeZone: "Asia/Kolkata",
+                    }).format(
+                      new Date(`${entry.service_date}T00:00:00+05:30`),
+                    )}{" "}
+                    · {booking?.start_time.slice(0, 5) ?? "Time unavailable"}{" "}
+                    IST · {cook?.display_name ?? "Cook unavailable"}
+                  </p>
+                  <p className="mt-1 text-sm break-words">
+                    Booking {entry.booking_id} · Customer{" "}
+                    {customer?.full_name ?? "unavailable"}
+                  </p>
+                  <p className="mt-1 text-sm">
+                    Revalidation: attention needed. {entry.reason}
+                  </p>
+                  <AdminOccurrenceReassignment
+                    bookingId={entry.booking_id}
+                    serviceDate={entry.service_date}
+                    cooks={(exceptionCooks.data ?? []).filter(
+                      (item) => item.is_active,
+                    )}
+                  />
+                </article>
+              );
+            })
+          )}
+          {exceptionTotalPages > 1 && (
+            <nav
+              aria-label="Exception pages"
+              className="flex flex-wrap items-center gap-4 text-sm"
+            >
+              <span>
+                Page {exceptionPage} of {exceptionTotalPages}
+              </span>
+              {exceptionPage > 1 && (
+                <Link
+                  href={exceptionPageHref(exceptionPage - 1)}
+                  className="text-primary underline"
+                >
+                  Previous
+                </Link>
+              )}
+              {exceptionPage < exceptionTotalPages && (
+                <Link
+                  href={exceptionPageHref(exceptionPage + 1)}
+                  className="text-primary underline"
+                >
+                  Next
+                </Link>
+              )}
+            </nav>
+          )}
+        </section>
+      )}
       <div className="mt-8 flex flex-wrap items-end justify-between gap-4">
         <p className="text-muted-foreground max-w-2xl leading-relaxed">
           {section === "subscriptions"
@@ -303,7 +541,13 @@ export async function AdminBookings({
             <ol className="mt-8 space-y-4">
               {bookings.map((booking) => (
                 <li key={booking.id}>
-                  <BookingCard booking={booking} />
+                  <BookingCard
+                    booking={booking}
+                    cooks={cooksResult.data}
+                    audit={auditResult.data.filter(
+                      (entry) => entry.booking_id === booking.id,
+                    )}
+                  />
                 </li>
               ))}
             </ol>

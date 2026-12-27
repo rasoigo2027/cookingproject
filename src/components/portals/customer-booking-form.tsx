@@ -53,6 +53,7 @@ export function CustomerBookingForm({
   selectedMenuItems: initialMenuItems,
   meals,
   basePrices,
+  enabledDurations,
 }: {
   addresses: CustomerAddress[];
   initialScheduleType: "one_time" | "recurring";
@@ -61,6 +62,7 @@ export function CustomerBookingForm({
   selectedMenuItems: BookingMenuItemSnapshot[];
   meals: CatalogueMeal[];
   basePrices: ServiceBasePrices;
+  enabledDurations: number[];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -81,6 +83,9 @@ export function CustomerBookingForm({
   >(initialScheduleType === "recurring" ? "weekdays" : null);
   const [startTime, setStartTime] = useState("09:00");
   const [partySize, setPartySize] = useState<number | null>(null);
+  const [serviceDurationMinutes, setServiceDurationMinutes] = useState<
+    number | null
+  >(null);
   const [hasCookCandidates, setHasCookCandidates] = useState(false);
   const [cooks, setCooks] = useState<AvailableCookOption[] | null>(null);
   const [assignmentMode, setAssignmentMode] =
@@ -122,6 +127,7 @@ export function CustomerBookingForm({
   function invalidateScheduleSearch() {
     invalidateSearch();
     setPartySize(null);
+    setServiceDurationMinutes(null);
     setHasCookCandidates(false);
   }
 
@@ -156,6 +162,7 @@ export function CustomerBookingForm({
     const result = customerBookingRequestSchema.safeParse({
       addressId,
       partySize: requestedPartySize,
+      serviceDurationMinutes,
       frequency,
       serviceDate: frequency === "one_time" ? serviceDate : null,
       subscriptionStartDate:
@@ -270,7 +277,9 @@ export function CustomerBookingForm({
   }
 
   const selectedDuration =
-    partySize === null ? null : getBookingDurationMinutes(partySize);
+    partySize === null
+      ? null
+      : (serviceDurationMinutes ?? getBookingDurationMinutes(partySize));
   const selectedWeeklySchedule = weeklyScheduleOptions.find(
     ({ value }) => value === weeklySchedule,
   );
@@ -290,7 +299,9 @@ export function CustomerBookingForm({
   const selectedAddress = addresses.find((address) => address.id === addressId);
   const selectedCook = cooks?.find((cook) => cook.id === cookId) ?? null;
   const selectedEndTime =
-    partySize === null ? null : getBookingEndTime(startTime, partySize);
+    partySize === null
+      ? null
+      : getBookingEndTime(startTime, partySize, serviceDurationMinutes);
 
   if (addresses.length === 0) {
     return (
@@ -596,6 +607,37 @@ export function CustomerBookingForm({
                   ),
                 )}
               </select>
+              {enabledDurations.length > 0 && partySize !== null && (
+                <div className="mt-4">
+                  <label
+                    htmlFor="booking-duration"
+                    className="text-sm font-bold"
+                  >
+                    Cooking duration
+                  </label>
+                  <select
+                    id="booking-duration"
+                    className="rg-field mt-2"
+                    value={serviceDurationMinutes ?? ""}
+                    onChange={(event) => {
+                      invalidateSearch();
+                      setServiceDurationMinutes(
+                        event.target.value ? Number(event.target.value) : null,
+                      );
+                    }}
+                  >
+                    <option value="">
+                      Use group-size duration (
+                      {getBookingDurationMinutes(partySize)} min)
+                    </option>
+                    {enabledDurations.map((minutes) => (
+                      <option key={minutes} value={minutes}>
+                        {minutes} min
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               {selectedDuration !== null && (
                 <>
                   <p className="text-muted-foreground mt-3 text-sm">
@@ -612,18 +654,14 @@ export function CustomerBookingForm({
                           groceries excluded
                         </p>
                       </div>
-                      <p>
-                        <span className="text-muted-foreground text-sm line-through">
-                          {formatIndianRupees(bookingPricing.originalPrice)}
-                        </span>
-                        <span className="text-foreground ml-2 font-serif text-2xl font-bold">
-                          {formatIndianRupees(bookingPricing.launchPrice)}
-                        </span>
+                      <p className="text-foreground font-serif text-2xl font-bold">
+                        {formatIndianRupees(bookingPricing.launchPrice)}
                       </p>
                     </div>
                     <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
-                      Payment is not collected yet. This amount is based on the
-                      selected cooking duration.
+                      Payment is not collected yet. This estimate is based on
+                      the selected cooking duration and is not saved with your
+                      booking. Taxes and fees are not specified.
                     </p>
                   </div>
                 </>
@@ -832,6 +870,7 @@ export function CustomerBookingForm({
         cooks.length > 0 &&
         selectedAddress &&
         selectedEndTime &&
+        selectedDuration !== null &&
         partySize !== null && (
           <BookingReviewSummary
             address={selectedAddress}
@@ -843,6 +882,7 @@ export function CustomerBookingForm({
             startTime={startTime}
             endTime={selectedEndTime}
             partySize={partySize}
+            durationMinutes={selectedDuration}
             menuItems={selectedMenuItems}
             cookName={selectedCook?.display_name ?? null}
             autoAssigned={assignmentMode === "auto"}

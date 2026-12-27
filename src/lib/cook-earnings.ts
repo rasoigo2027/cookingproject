@@ -98,8 +98,11 @@ function getPricingForBooking(
   basePrices: ServiceBasePrices,
 ) {
   const partySize = getCustomerBookingPartySizeForAvailability(booking);
-  const durationMinutes =
-    partySize === null ? null : getBookingDurationMinutes(partySize);
+  const durationMinutes = booking.optional_duration_selected
+    ? booking.service_duration_minutes
+    : partySize === null
+      ? null
+      : getBookingDurationMinutes(partySize);
 
   return getBookingPricing(frequency, durationMinutes ?? 60, basePrices);
 }

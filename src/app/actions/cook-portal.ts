@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireCookSession } from "@/lib/supabase/cook-session";
 import {
   cookAvailabilityUpdateSchema,
+  cookLocalitiesSchema,
   cookProfileUpdateSchema,
   cookSkillsUpdateSchema,
 } from "@/lib/validation/cook-portal";
@@ -123,4 +124,37 @@ export async function updateCookAvailability(
     status: "success",
     message: "Your service areas and availability are updated.",
   };
+}
+
+export async function updateCookServiceAreas(
+  _previousState: CookPortalState,
+  formData: FormData,
+): Promise<CookPortalState> {
+  const parsed = cookLocalitiesSchema.safeParse({
+    serviceAreaIds: formData.getAll("serviceAreaIds"),
+    primaryId: formData.get("primaryId"),
+  });
+  if (!parsed.success) {
+    return {
+      status: "error",
+      message: "Choose your localities and select one as your primary locality.",
+    };
+  }
+
+  const { supabase } = await requireCookSession();
+  const { error } = await supabase.rpc("update_cook_localities", {
+    p_service_area_ids: parsed.data.serviceAreaIds,
+    p_primary_service_area_id: parsed.data.primaryId,
+  });
+  if (error) {
+    return {
+      status: "error",
+      message:
+        "We couldn't save your localities. Refresh the page and try again.",
+    };
+  }
+
+  revalidatePath("/cook/availability");
+  revalidatePath("/admin/workforce");
+  return { status: "success", message: "Your localities are updated." };
 }

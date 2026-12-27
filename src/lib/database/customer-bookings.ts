@@ -28,6 +28,7 @@ export type CustomerBookingForManagement = Pick<
   | "weekdays"
   | "start_time"
   | "end_time"
+  | "service_duration_minutes"
   | "assignment_mode"
   | "selected_items"
   | "status"
@@ -49,7 +50,11 @@ function scheduleArguments(request: BookingScheduleRequest) {
 }
 
 function availabilityArguments(request: BookingScheduleRequest) {
-  const endTime = getBookingEndTime(request.startTime, request.partySize);
+  const endTime = getBookingEndTime(
+    request.startTime,
+    request.partySize,
+    request.serviceDurationMinutes,
+  );
   if (endTime === null) {
     throw new Error("Unable to calculate a valid booking duration.");
   }
@@ -130,13 +135,14 @@ export function createCustomerBooking(
   cookId: string | null,
   menuSelection: CustomerBookingMenuSelection,
 ) {
-  return supabase.rpc("create_customer_booking_with_menu_and_party_size", {
+  return supabase.rpc("create_customer_booking_with_duration", {
     ...scheduleArguments(request),
     p_assignment_mode: assignmentMode,
     p_cook_id: cookId,
     p_selected_dish_ids: menuSelection.dishIds,
     p_selected_extra_ids: menuSelection.extraIds,
     p_party_size: request.partySize,
+    p_optional_duration_minutes: request.serviceDurationMinutes ?? null,
   });
 }
 
@@ -147,7 +153,7 @@ export function listCustomerBookings(
   return supabase
     .from("customer_bookings")
     .select(
-      "id, customer_id, address_id, cook_id, cook_name, cuisine, party_size, schedule_type, recurrence_frequency, service_date, subscription_start_date, weekdays, start_time, end_time, assignment_mode, selected_items, status, created_at",
+      "id, customer_id, address_id, cook_id, cook_name, cuisine, party_size, schedule_type, recurrence_frequency, service_date, subscription_start_date, weekdays, start_time, end_time, service_duration_minutes, optional_duration_selected, assignment_mode, selected_items, status, created_at",
     )
     .eq("customer_id", userId)
     .order("created_at", { ascending: false });
@@ -161,7 +167,7 @@ export function getCustomerBookingForManagement(
   return supabase
     .from("customer_bookings")
     .select(
-      "id, address_id, cook_id, cook_name, party_size, schedule_type, recurrence_frequency, service_date, subscription_start_date, weekdays, start_time, end_time, assignment_mode, selected_items, status",
+      "id, address_id, cook_id, cook_name, party_size, schedule_type, recurrence_frequency, service_date, subscription_start_date, weekdays, start_time, end_time, service_duration_minutes, assignment_mode, selected_items, status",
     )
     .eq("customer_id", userId)
     .eq("id", bookingId)

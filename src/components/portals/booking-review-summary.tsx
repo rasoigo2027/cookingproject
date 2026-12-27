@@ -10,7 +10,6 @@ import {
 import type { CustomerAddress } from "@/lib/database/customer-addresses";
 import { formatIndianRupees, type ServicePricingPlan } from "@/lib/pricing";
 import {
-  getBookingDurationMinutes,
   weeklyScheduleOptions,
   type BookingFrequency,
   type BookingMenuItemSnapshot,
@@ -36,6 +35,7 @@ export function BookingReviewSummary({
   startTime,
   endTime,
   partySize,
+  durationMinutes,
   menuItems,
   cookName,
   autoAssigned,
@@ -53,6 +53,7 @@ export function BookingReviewSummary({
   startTime: string;
   endTime: string;
   partySize: number;
+  durationMinutes: number;
   menuItems: BookingMenuItemSnapshot[];
   cookName: string | null;
   autoAssigned: boolean;
@@ -64,7 +65,6 @@ export function BookingReviewSummary({
   const selectedWeeklySchedule = weeklyScheduleOptions.find(
     ({ value }) => value === weeklySchedule,
   );
-  const durationMinutes = getBookingDurationMinutes(partySize);
   const timing =
     frequency === "one_time"
       ? formatDate(serviceDate)
@@ -96,6 +96,11 @@ export function BookingReviewSummary({
           <p className="text-muted-foreground mt-1 text-sm">
             {startTime}–{endTime} IST
           </p>
+          {frequency === "monthly" && (
+            <p className="text-muted-foreground mt-2 text-sm">
+              This is one visit per month, not a 26- or 52-visit package.
+            </p>
+          )}
           {frequency !== "one_time" && firstRecurringVisitDate && (
             <p className="text-primary mt-2 text-sm font-semibold">
               First visit: {formatDate(firstRecurringVisitDate)}
@@ -138,9 +143,7 @@ export function BookingReviewSummary({
             {partySize} {partySize === 1 ? "person" : "people"}
           </p>
           <p className="text-muted-foreground mt-1 text-sm">
-            {durationMinutes === null
-              ? "Cooking duration is based on your group size."
-              : `Cooking duration: ${durationMinutes} minutes.`}
+            Cooking duration: {durationMinutes} minutes.
           </p>
         </div>
       </div>
@@ -164,24 +167,22 @@ export function BookingReviewSummary({
 
       <div className="border-border bg-background mt-4 flex flex-wrap items-end justify-between gap-4 rounded-xl border p-4">
         <div>
-          <p className="text-sm font-bold">{pricing.name}</p>
+          <p className="text-sm font-bold">
+            Estimated service price · {pricing.name}
+          </p>
           <p className="text-muted-foreground mt-1 text-sm">
             Groceries are provided by you and are not included.
           </p>
         </div>
-        <p>
-          <span className="text-muted-foreground text-sm line-through">
-            {formatIndianRupees(pricing.originalPrice)}
-          </span>
-          <span className="text-foreground ml-3 font-serif text-3xl font-bold">
-            {formatIndianRupees(pricing.launchPrice)}
-          </span>
+        <p className="text-foreground font-serif text-3xl font-bold">
+          {formatIndianRupees(pricing.launchPrice)}
         </p>
       </div>
 
       <p className="text-muted-foreground mt-4 text-sm leading-relaxed">
-        Payment is not collected yet. Confirming reserves the selected or
-        automatically assigned cook; no charge is made now.
+        This estimate is not saved with your booking. Taxes and fees are not
+        specified. Payment is not collected yet; confirming reserves the cook
+        without a charge now.
       </p>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">

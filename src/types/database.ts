@@ -10,6 +10,103 @@ export type CatalogueDietaryType = "vegetarian" | "egg" | "non_vegetarian";
 export type Database = {
   public: {
     Tables: {
+      locality_travel_times: {
+        Row: {
+          from_service_area_id: string;
+          to_service_area_id: string;
+          travel_minutes: number;
+          updated_at: string;
+          updated_by: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      service_duration_options: {
+        Row: {
+          minutes: number;
+          enabled: boolean;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      cook_leave_requests: {
+        Row: {
+          id: string;
+          cook_id: string;
+          leave_date: string;
+          start_time: string;
+          end_time: string;
+          full_day: boolean;
+          reason: string;
+          status: string;
+          created_at: string;
+          reviewed_at: string | null;
+          reviewed_by: string | null;
+          review_note: string | null;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      cook_documents: {
+        Row: {
+          id: string;
+          cook_id: string;
+          kind: string;
+          object_path: string;
+          status: string;
+          is_current: boolean;
+          expires_on: string | null;
+          submitted_at: string;
+          reviewed_at: string | null;
+          reviewed_by: string | null;
+          review_note: string | null;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      cook_document_audit: {
+        Row: {
+          id: number;
+          document_id: string;
+          actor_id: string;
+          action: string;
+          note: string | null;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      workforce_meal_windows: {
+        Row: {
+          id: string;
+          start_minute: number;
+          end_minute: number;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          id: string;
+          start_minute: number;
+          end_minute: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          id?: string;
+          start_minute?: number;
+          end_minute?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [];
+      };
       service_areas: {
         Row: {
           id: string;
@@ -37,6 +134,21 @@ export type Database = {
           postal_codes?: string[];
           is_active?: boolean;
           created_at?: string;
+        };
+        Relationships: [];
+      };
+      cook_service_areas: {
+        Row: {
+          cook_id: string;
+          service_area_id: string;
+        };
+        Insert: {
+          cook_id: string;
+          service_area_id: string;
+        };
+        Update: {
+          cook_id?: string;
+          service_area_id?: string;
         };
         Relationships: [];
       };
@@ -72,6 +184,7 @@ export type Database = {
           city: string;
           state: string;
           postal_code: string;
+          service_area_id: string | null;
           is_default: boolean;
           created_at: string;
         };
@@ -85,6 +198,7 @@ export type Database = {
           city: string;
           state: string;
           postal_code: string;
+          service_area_id?: string | null;
           is_default?: boolean;
           created_at?: string;
         };
@@ -98,6 +212,7 @@ export type Database = {
           city?: string;
           state?: string;
           postal_code?: string;
+          service_area_id?: string | null;
           is_default?: boolean;
           created_at?: string;
         };
@@ -184,6 +299,7 @@ export type Database = {
           is_active: boolean;
           evening_available_from: string | null;
           evening_available_to: string | null;
+          primary_service_area_id: string | null;
           created_at: string;
         };
         Insert: {
@@ -200,6 +316,7 @@ export type Database = {
           is_active?: boolean;
           evening_available_from?: string | null;
           evening_available_to?: string | null;
+          primary_service_area_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -216,6 +333,7 @@ export type Database = {
           is_active?: boolean;
           evening_available_from?: string | null;
           evening_available_to?: string | null;
+          primary_service_area_id?: string | null;
           created_at?: string;
         };
         Relationships: [];
@@ -236,6 +354,8 @@ export type Database = {
           weekdays: number[] | null;
           start_time: string;
           end_time: string;
+          service_duration_minutes: number;
+          optional_duration_selected: boolean;
           assignment_mode: string;
           selected_items: Json;
           status: string;
@@ -367,6 +487,51 @@ export type Database = {
         };
         Relationships: [];
       };
+      booking_occurrence_assignments: {
+        Row: {
+          booking_id: string;
+          service_date: string;
+          original_cook_id: string;
+          assigned_cook_id: string;
+          status: "original" | "reassigned";
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      booking_occurrence_assignment_audit: {
+        Row: {
+          id: number;
+          booking_id: string;
+          service_date: string;
+          original_cook_id: string;
+          previous_cook_id: string;
+          new_cook_id: string;
+          previous_status: "original" | "reassigned";
+          new_status: "original" | "reassigned";
+          reason: string;
+          actor_id: string;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      recurring_occurrence_exceptions: {
+        Row: {
+          booking_id: string;
+          service_date: string;
+          cook_id: string;
+          reason: string;
+          status: "open" | "resolved";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       booking_visits: {
         Row: {
           id: string;
@@ -375,6 +540,7 @@ export type Database = {
           arrived_at: string | null;
           started_at: string | null;
           completed_at: string | null;
+          completed_by_cook_id: string | null;
           start_code_attempts: number;
           end_code_attempts: number;
           created_at: string;
@@ -386,6 +552,7 @@ export type Database = {
           arrived_at?: string | null;
           started_at?: string | null;
           completed_at?: string | null;
+          completed_by_cook_id?: string | null;
           start_code_attempts?: number;
           end_code_attempts?: number;
           created_at?: string;
@@ -397,6 +564,7 @@ export type Database = {
           arrived_at?: string | null;
           started_at?: string | null;
           completed_at?: string | null;
+          completed_by_cook_id?: string | null;
           start_code_attempts?: number;
           end_code_attempts?: number;
           created_at?: string;
@@ -660,6 +828,156 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      my_completed_cook_visits: {
+        Args: Record<string, never>;
+        Returns: {
+          id: string;
+          booking_id: string;
+          service_date: string;
+          started_at: string | null;
+          completed_at: string | null;
+          completed_by_cook_id: string | null;
+        }[];
+      };
+      reassign_booking_occurrence: {
+        Args: {
+          p_booking_id: string;
+          p_service_date: string;
+          p_cook_id: string;
+          p_admin_id: string;
+          p_reason: string;
+        };
+        Returns: undefined;
+      };
+      unpaid_cook_payout_visits: {
+        Args: Record<string, never>;
+        Returns: {
+          visit_id: string;
+          booking_id: string;
+          cook_id: string;
+          service_date: string;
+        }[];
+      };
+      historical_visits_for_reconciliation: {
+        Args: Record<string, never>;
+        Returns: {
+          visit_id: string;
+          booking_id: string;
+          cook_id: string;
+          service_date: string;
+        }[];
+      };
+      reconcile_historical_visit: {
+        Args: {
+          p_visit_id: string;
+          p_decision: "verified_unpaid" | "verified_paid";
+          p_evidence: string;
+          p_attested: boolean;
+          p_admin_id: string;
+        };
+        Returns: undefined;
+      };
+      record_cook_payout_for_visits: {
+        Args: {
+          p_cook_id: string;
+          p_amount: number;
+          p_period_label: string;
+          p_reference_note: string | null;
+          p_recorded_by: string;
+          p_visit_ids: string[];
+        };
+        Returns: string;
+      };
+      update_locality_travel_time: {
+        Args: {
+          p_from: string;
+          p_to: string;
+          p_minutes: number | null;
+          p_updated_by: string;
+        };
+        Returns: undefined;
+      };
+      update_service_duration_options: {
+        Args: { p_enabled_minutes: number[]; p_updated_by: string };
+        Returns: undefined;
+      };
+      create_customer_booking_with_duration: {
+        Args: {
+          p_address_id: string;
+          p_schedule_type: string;
+          p_service_date: string | null;
+          p_subscription_start_date: string | null;
+          p_weekdays: number[] | null;
+          p_start_time: string;
+          p_assignment_mode: string;
+          p_cook_id: string | null;
+          p_selected_dish_ids: string[];
+          p_selected_extra_ids: string[];
+          p_party_size: number;
+          p_optional_duration_minutes: number | null;
+        };
+        Returns: string;
+      };
+      submit_cook_leave: {
+        Args: {
+          p_date: string;
+          p_start: string | null;
+          p_end: string | null;
+          p_full_day: boolean;
+          p_reason: string;
+        };
+        Returns: string;
+      };
+      review_cook_leave: {
+        Args: {
+          p_leave_id: string;
+          p_reviewer_id: string;
+          p_decision: string;
+          p_note: string | null;
+        };
+        Returns: undefined;
+      };
+      admin_leave_conflicts: {
+        Args: Record<string, never>;
+        Returns: { leave_id: string; booking_id: string }[];
+      };
+      submit_cook_document: {
+        Args: { p_kind: string; p_object_path: string };
+        Returns: string;
+      };
+      review_cook_document: {
+        Args: {
+          p_document_id: string;
+          p_reviewer_id: string;
+          p_decision: string;
+          p_note?: string | null;
+          p_expires_on?: string | null;
+        };
+        Returns: undefined;
+      };
+      update_workforce_planning_settings: {
+        Args: { p_windows: Json; p_reserve: number; p_updated_by: string };
+        Returns: undefined;
+      };
+      update_cook_service_areas: {
+        Args: { p_service_area_ids: string[] };
+        Returns: undefined;
+      };
+      update_cook_localities: {
+        Args: {
+          p_service_area_ids: string[];
+          p_primary_service_area_id: string;
+        };
+        Returns: undefined;
+      };
+      admin_set_cook_localities: {
+        Args: {
+          p_cook_id: string;
+          p_service_area_ids: string[];
+          p_primary_service_area_id: string;
+        };
+        Returns: undefined;
+      };
       confirm_customer_booking_place: {
         Args: {
           p_booking_id: string;

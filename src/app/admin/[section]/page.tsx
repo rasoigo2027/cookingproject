@@ -1,15 +1,21 @@
 import { notFound, redirect } from "next/navigation";
+import Link from "next/link";
 import { AdminCustomers } from "@/components/portals/admin-customers";
 import { AdminBookings } from "@/components/portals/admin-bookings";
 import { AdminPayoutSettings } from "@/components/portals/admin-payout-settings";
 import { AdminServicePricing } from "@/components/portals/admin-service-pricing";
+import { AdminServiceDurations } from "@/components/portals/admin-service-durations";
+import { getServiceDurationOptions } from "@/lib/service-durations";
 import { AdminRisePricing } from "@/components/portals/admin-rise-pricing";
 import { AdminRecordPayout } from "@/components/portals/admin-record-payout";
+import { AdminHistoricalReconciliation } from "@/components/portals/admin-historical-reconciliation";
 import { AdminServiceAreas } from "@/components/portals/admin-service-areas";
 import { AdminSupportRequests } from "@/components/portals/admin-support-requests";
 import { AdminCompletedVisits } from "@/components/portals/admin-completed-visits";
 import { AdminCookDirectory } from "@/components/portals/admin-cook-directory";
 import { AdminCookReview } from "@/components/portals/admin-cook-review";
+import { AdminWorkforce } from "@/components/portals/admin-workforce";
+import { AdminLeave } from "@/components/portals/admin-leave";
 import { PortalShell } from "@/components/portals/portal-shell";
 import { requireAdminSession } from "@/lib/supabase/admin-session";
 import { getServiceBasePrices } from "@/lib/service-pricing-settings";
@@ -19,6 +25,8 @@ const adminSections = new Set([
   "overview",
   "customers",
   "cooks",
+  "workforce",
+  "leave",
   "cook-verification",
   "bookings",
   "subscriptions",
@@ -60,6 +68,12 @@ export default async function AdminSection({
     return <AdminCookDirectory admin={admin} />;
   }
 
+  if (section === "workforce") {
+    return <AdminWorkforce admin={admin} searchParams={searchParams} />;
+  }
+
+  if (section === "leave") return <AdminLeave admin={admin} />;
+
   if (section === "bookings") {
     return (
       <AdminBookings
@@ -85,9 +99,10 @@ export default async function AdminSection({
   }
 
   if (section === "pricing") {
-    const [initialPrices, riseRates] = await Promise.all([
+    const [initialPrices, riseRates, durationOptions] = await Promise.all([
       getServiceBasePrices(admin),
       getRiseHourlyRates(admin),
+      getServiceDurationOptions(admin),
     ]);
 
     return (
@@ -98,24 +113,34 @@ export default async function AdminSection({
           unchanged.
         </p>
         <AdminServicePricing initialPrices={initialPrices} />
+        <AdminServiceDurations options={durationOptions} />
         <AdminRisePricing rates={riseRates} />
       </PortalShell>
     );
   }
 
   if (section === "payments") {
-    const [settingResult, cooksResult] = await Promise.all([
-      admin
-        .from("platform_settings")
-        .select("numeric_value")
-        .eq("key", "cook_payout_percentage")
-        .single(),
-      admin
-        .from("cook_profiles")
-        .select("id, display_name")
-        .eq("is_active", true)
-        .order("display_name"),
-    ]);
+    const rawPage = Number((await searchParams).reviewPage);
+    const reviewPage =
+      Number.isSafeInteger(rawPage) && rawPage > 0
+        ? Math.min(rawPage, 100000)
+        : 1;
+    const [settingResult, cooksResult, visitsResult, historicalResult] =
+      await Promise.all([
+        admin
+          .from("platform_settings")
+          .select("numeric_value")
+          .eq("key", "cook_payout_percentage")
+          .single(),
+        admin
+          .from("cook_profiles")
+          .select("id, display_name")
+          .order("display_name"),
+        admin.rpc("unpaid_cook_payout_visits"),
+        admin
+          .rpc("historical_visits_for_reconciliation", {}, { count: "exact" })
+          .range((reviewPage - 1) * 20, reviewPage * 20 - 1),
+      ]);
     const { data, error } = settingResult;
     if (error) {
       throw new Error("Unable to load payout settings.", { cause: error });
@@ -123,6 +148,16 @@ export default async function AdminSection({
     if (cooksResult.error) {
       throw new Error("Unable to load cooks for payouts.", {
         cause: cooksResult.error,
+      });
+    }
+    if (visitsResult.error) {
+      throw new Error("Unable to load unpaid visits.", {
+        cause: visitsResult.error,
+      });
+    }
+    if (historicalResult.error) {
+      throw new Error("Unable to load historical visits for reconciliation.", {
+        cause: historicalResult.error,
       });
     }
 
@@ -135,8 +170,42 @@ export default async function AdminSection({
         </p>
         <div className="grid gap-6 xl:grid-cols-2">
           <AdminPayoutSettings initialPercentage={Number(data.numeric_value)} />
-          <AdminRecordPayout cooks={cooksResult.data ?? []} />
+          <AdminRecordPayout
+            cooks={cooksResult.data ?? []}
+            visits={visitsResult.data ?? []}
+          />
         </div>
+        <AdminHistoricalReconciliation
+          visits={historicalResult.data ?? []}
+          cooks={cooksResult.data ?? []}
+        />
+        {(historicalResult.count ?? 0) > 20 && (
+          <nav
+            aria-label="Historical review pages"
+            className="mt-4 flex gap-4 text-sm"
+          >
+            {reviewPage > 1 && (
+              <Link
+                href={`/admin/payments?reviewPage=${reviewPage - 1}`}
+                className="text-primary underline"
+              >
+                Previous
+              </Link>
+            )}
+            <span>
+              Page {reviewPage} of{" "}
+              {Math.ceil((historicalResult.count ?? 0) / 20)}
+            </span>
+            {reviewPage * 20 < (historicalResult.count ?? 0) && (
+              <Link
+                href={`/admin/payments?reviewPage=${reviewPage + 1}`}
+                className="text-primary underline"
+              >
+                Next
+              </Link>
+            )}
+          </nav>
+        )}
       </PortalShell>
     );
   }

@@ -13,6 +13,7 @@ import {
   MessageSquareMore,
   Sparkles,
   UserRound,
+  Users,
   Utensils,
   type LucideIcon,
 } from "lucide-react";
@@ -52,6 +53,8 @@ const portalLinks: Record<PortalKind, PortalLink[]> = {
     { label: "Overview", href: "/admin", icon: LayoutDashboard },
     { label: "Customers", href: "/admin/customers", icon: UserRound },
     { label: "Cooks", href: "/admin/cooks", icon: ChefHat },
+    { label: "Workforce", href: "/admin/workforce", icon: Users },
+    { label: "Leave", href: "/admin/leave", icon: CalendarDays },
     {
       label: "Cook verification",
       href: "/admin/cook-verification",
@@ -98,6 +101,8 @@ const adminDescriptions: Record<string, string> = {
     "A quick view of bookings, cook readiness, and work needing attention.",
   customers: "Browse customer accounts and their booking activity.",
   cooks: "Review approved cooks and the PIN codes they serve.",
+  workforce: "Review cook availability, assignments and locality coverage.",
+  leave: "Review cook leave requests and confirmed booking conflicts.",
   "cook-verification": "Review new cook applications before approving access.",
   bookings: "Find customer visits and review their current assignments.",
   "completed-visits":

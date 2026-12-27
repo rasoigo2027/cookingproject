@@ -17,6 +17,7 @@ export async function CookEarnings() {
     policyResult,
     bookingsResult,
     payoutsResult,
+    assignmentsResult,
     basePrices,
   ] = await Promise.all([
     admin
@@ -32,7 +33,7 @@ export async function CookEarnings() {
     supabase
       .from("customer_bookings")
       .select(
-        "id, customer_id, address_id, cook_id, cook_name, cuisine, party_size, schedule_type, recurrence_frequency, service_date, subscription_start_date, weekdays, start_time, end_time, assignment_mode, selected_items, status, created_at",
+        "id, customer_id, address_id, cook_id, cook_name, cuisine, party_size, schedule_type, recurrence_frequency, service_date, subscription_start_date, weekdays, start_time, end_time, service_duration_minutes, optional_duration_selected, assignment_mode, selected_items, status, created_at",
       )
       .eq("cook_id", userId),
     supabase
@@ -40,6 +41,11 @@ export async function CookEarnings() {
       .select("id, amount, period_label, reference_note, paid_at")
       .eq("cook_id", userId)
       .order("paid_at", { ascending: false }),
+    supabase
+      .from("booking_occurrence_assignments")
+      .select("booking_id")
+      .eq("assigned_cook_id", userId)
+      .eq("status", "reassigned"),
     getServiceBasePrices(admin),
   ]);
 
@@ -63,11 +69,38 @@ export async function CookEarnings() {
       cause: payoutsResult.error,
     });
   }
-  const bookingIds = (bookingsResult.data ?? []).map((booking) => booking.id);
+  if (assignmentsResult.error) {
+    throw new Error("Unable to load your reassigned visits.", {
+      cause: assignmentsResult.error,
+    });
+  }
+  const originalBookings = bookingsResult.data ?? [];
+  const originalIds = new Set(originalBookings.map((booking) => booking.id));
+  const replacementIds = [
+    ...new Set(
+      assignmentsResult.data.map((assignment) => assignment.booking_id),
+    ),
+  ].filter((id) => !originalIds.has(id));
+  const replacementResult = replacementIds.length
+    ? await supabase
+        .from("customer_bookings")
+        .select(
+          "id, customer_id, address_id, cook_id, cook_name, cuisine, party_size, schedule_type, recurrence_frequency, service_date, subscription_start_date, weekdays, start_time, end_time, service_duration_minutes, optional_duration_selected, assignment_mode, selected_items, status, created_at",
+        )
+        .in("id", replacementIds)
+    : { data: [], error: null };
+  if (replacementResult.error) {
+    throw new Error("Unable to load your reassigned earning bookings.", {
+      cause: replacementResult.error,
+    });
+  }
+  const bookingIds = [...originalIds, ...replacementIds];
   const visitsResult = bookingIds.length
     ? await supabase
         .from("booking_visits")
-        .select("booking_id, service_date, started_at, completed_at")
+        .select(
+          "booking_id, service_date, started_at, completed_at, completed_by_cook_id",
+        )
         .in("booking_id", bookingIds)
         .not("completed_at", "is", null)
     : { data: [], error: null };
@@ -77,14 +110,36 @@ export async function CookEarnings() {
     });
   }
 
-  const earnings = calculateVerifiedCookEarnings(
-    bookingsResult.data ?? [],
-    visitsResult.data ?? [],
+  const attributedVisits = (visitsResult.data ?? []).filter(
+    (visit) =>
+      visit.completed_by_cook_id === userId ||
+      (visit.completed_by_cook_id === null &&
+        originalIds.has(visit.booking_id)),
+  );
+  const originalEarnings = calculateVerifiedCookEarnings(
+    originalBookings,
+    attributedVisits.filter((visit) => originalIds.has(visit.booking_id)),
     Number(settingsResult.data.numeric_value),
     new Date(policyResult.data.verified_visits_from),
     new Date(),
     basePrices,
   );
+  const replacementEarnings = calculateVerifiedCookEarnings(
+    replacementResult.data,
+    attributedVisits.filter((visit) => !originalIds.has(visit.booking_id)),
+    Number(settingsResult.data.numeric_value),
+    new Date(policyResult.data.verified_visits_from),
+    new Date(),
+    basePrices,
+  );
+  const earnings = {
+    ...originalEarnings,
+    earnedAmount:
+      originalEarnings.earnedAmount + replacementEarnings.earnedAmount,
+    entries: [...originalEarnings.entries, ...replacementEarnings.entries].sort(
+      (left, right) => right.completedAt.localeCompare(left.completedAt),
+    ),
+  };
 
   return (
     <PortalShell kind="cook" section="earnings">

@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(16);
+select plan(22);
 
 insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
 values
@@ -28,6 +28,24 @@ select 'Split Helper ' || n, array['North Indian'], n <= 3,
   array['444444'], array[1,2,3,4,5,6,7]::smallint[], '08:00', '18:00', true
 from generate_series(1, 10) as n;
 
+insert into public.service_areas (id, name, city, state, postal_codes, is_active)
+values ('e2000000-0000-4000-8000-000000000004', 'Split Test Locality',
+  'Pune', 'Maharashtra', array['444444'], true);
+update public.customer_addresses
+set service_area_id = 'e2000000-0000-4000-8000-000000000004'
+where id = 'e2000000-0000-4000-8000-000000000003';
+insert into public.cook_service_areas (cook_id, service_area_id)
+values ('e2000000-0000-4000-8000-000000000001',
+  'e2000000-0000-4000-8000-000000000004');
+update public.cook_profiles
+set primary_service_area_id = 'e2000000-0000-4000-8000-000000000004'
+where id = 'e2000000-0000-4000-8000-000000000001';
+
+insert into public.cook_documents (cook_id, kind, object_path, status)
+select 'e2000000-0000-4000-8000-000000000001', kind,
+  'split-fixture/' || kind, 'approved'
+from unnest(array['identity','address','police','photo']) kind;
+
 insert into public.customer_bookings
   (customer_id, address_id, cook_id, cook_name, schedule_type, service_date,
    start_time, end_time, assignment_mode)
@@ -36,6 +54,14 @@ values ('e2000000-0000-4000-8000-000000000002',
   'e2000000-0000-4000-8000-000000000001', 'Split Test Cook',
   'one_time', (now() at time zone 'Asia/Kolkata')::date + 1,
   '13:00', '14:00', 'choose');
+
+update public.workforce_meal_windows
+set start_minute = 540 where id = 'breakfast_lunch';
+update public.platform_settings
+set numeric_value = 99 where key = 'workforce_reserve_percentage';
+select is((select numeric_value from public.platform_settings
+  where key = 'workforce_reserve_percentage'), 99::numeric,
+  'test uses a high reserve without changing booking rules');
 
 select set_config('request.jwt.claim.sub', 'e2000000-0000-4000-8000-000000000002', true);
 set local role authenticated;
@@ -79,7 +105,39 @@ select set_config('request.jwt.claim.sub', 'e2000000-0000-4000-8000-000000000002
 select is((select count(*)::integer from public.find_available_cooks(
   'e2000000-0000-4000-8000-000000000003', null, 'one_time',
   (now() at time zone 'Asia/Kolkata')::date + 1, null, null, '08:00', '09:00'
-)), 1, 'Morning start boundary matches');
+)), 1, 'Booking outside meal windows remains eligible despite reserve');
+select is((select count(*)::integer from public.find_available_cooks(
+  'e2000000-0000-4000-8000-000000000003', null, 'one_time',
+  (now() at time zone 'Asia/Kolkata')::date + 1, null, null, '09:00', '10:00'
+)), 1, 'Booking inside a meal window remains eligible');
+select is((select count(*)::integer from public.find_available_cooks(
+  'e2000000-0000-4000-8000-000000000003', null, 'one_time',
+  (now() at time zone 'Asia/Kolkata')::date + 1, null, null, '08:00', '09:30'
+)), 1, 'A full 90-minute visit fits the saved shift');
+select is((select count(*)::integer from public.find_available_cooks(
+  'e2000000-0000-4000-8000-000000000003', null, 'one_time',
+  (now() at time zone 'Asia/Kolkata')::date + 1, null, null, '08:00', '10:00'
+)), 1, 'A full 120-minute visit fits the saved shift');
+select is((select count(*)::integer from public.find_available_cooks(
+  'e2000000-0000-4000-8000-000000000003', null, 'one_time',
+  (now() at time zone 'Asia/Kolkata')::date + 1, null, null, '11:00', '12:30'
+)), 0, 'A full 90-minute visit cannot extend beyond the saved shift');
+savepoint conflict_case;
+reset role;
+insert into public.customer_bookings
+  (customer_id, address_id, cook_id, cook_name, schedule_type, service_date,
+   start_time, end_time, assignment_mode)
+values ('e2000000-0000-4000-8000-000000000002',
+  'e2000000-0000-4000-8000-000000000003',
+  'e2000000-0000-4000-8000-000000000001', 'Split Test Cook',
+  'one_time', (now() at time zone 'Asia/Kolkata')::date + 1,
+  '09:30', '10:30', 'choose');
+set local role authenticated;
+select is((select count(*)::integer from public.find_available_cooks(
+  'e2000000-0000-4000-8000-000000000003', null, 'one_time',
+  (now() at time zone 'Asia/Kolkata')::date + 1, null, null, '09:00', '11:00'
+)), 0, 'An overlapping confirmed booking remains ineligible');
+rollback to savepoint conflict_case;
 select is((select count(*)::integer from public.find_available_cooks(
   'e2000000-0000-4000-8000-000000000003', null, 'one_time',
   (now() at time zone 'Asia/Kolkata')::date + 1, null, null, '19:00', '20:00'

@@ -1,0 +1,393 @@
+import { describe, expect, it } from "vitest";
+import {
+  calculateWorkforceDay,
+  workforceHour,
+  type WorkforceBooking,
+  type WorkforceCook,
+  type WorkforceLeave,
+} from "@/lib/workforce";
+import { calculateHiringRecommendation } from "@/lib/workforce-planning";
+
+const cook: WorkforceCook = {
+  id: "cook-1",
+  display_name: "Cook one",
+  is_active: true,
+  service_postal_codes: ["411001"],
+  available_weekdays: [1, 2, 3, 4, 5, 6, 7],
+  available_from: "08:00:00",
+  available_to: "12:00:00",
+  evening_available_from: "16:00:00",
+  evening_available_to: "20:00:00",
+};
+
+const booking: WorkforceBooking = {
+  cook_id: "cook-1",
+  schedule_type: "one_time",
+  recurrence_frequency: null,
+  service_date: "2030-01-05",
+  subscription_start_date: null,
+  weekdays: null,
+  start_time: "09:00:00",
+  end_time: "10:00:00",
+};
+
+describe("workforce day", () => {
+  it("uses explicit localities and counts a cook once across overlapping areas", () => {
+    const coverage = new Map([["cook-1", ["area-1", "area-2"]]]);
+    expect(
+      calculateWorkforceDay("2030-01-05", [cook], [], coverage, null, []),
+    ).toHaveLength(1);
+    expect(
+      calculateWorkforceDay("2030-01-05", [cook], [], coverage, "area-1", []),
+    ).toHaveLength(1);
+    expect(
+      calculateWorkforceDay("2030-01-05", [cook], [], coverage, "other", []),
+    ).toHaveLength(0);
+    expect(
+      calculateWorkforceDay("2030-01-05", [cook], [], new Map(), "area-1", []),
+    ).toHaveLength(0);
+  });
+
+  it("requires a full shift hour and excludes any overlapping booking", () => {
+    const day = calculateWorkforceDay(
+      "2030-01-05",
+      [cook],
+      [booking],
+      new Map(),
+      null,
+      [],
+    );
+    expect(workforceHour(day, "2030-01-05", 8).available).toHaveLength(1);
+    expect(workforceHour(day, "2030-01-05", 9).assigned).toHaveLength(1);
+    expect(workforceHour(day, "2030-01-05", 9).available).toHaveLength(0);
+    expect(workforceHour(day, "2030-01-05", 10).available).toHaveLength(1);
+    expect(workforceHour(day, "2030-01-05", 12).available).toHaveLength(0);
+  });
+
+  it("keeps off-day or inactive bookings visible without calling those cooks available", () => {
+    const off = { ...cook, available_weekdays: [1] };
+    const day = calculateWorkforceDay(
+      "2030-01-05",
+      [off],
+      [booking],
+      new Map(),
+      null,
+      [],
+    );
+    expect(workforceHour(day, "2030-01-05", 9).assigned).toHaveLength(1);
+    expect(workforceHour(day, "2030-01-05", 9).available).toHaveLength(0);
+    expect(day[0].utilization).toBeNull();
+    const inactive = calculateWorkforceDay(
+      "2030-01-05",
+      [{ ...cook, is_active: false }],
+      [],
+      new Map(),
+      null,
+      [],
+    );
+    expect(workforceHour(inactive, "2030-01-05", 8).available).toHaveLength(0);
+  });
+
+  it("expands recurring schedules and handles month-end anchors", () => {
+    const monthly: WorkforceBooking = {
+      ...booking,
+      schedule_type: "recurring",
+      recurrence_frequency: "monthly",
+      service_date: null,
+      subscription_start_date: "2030-01-31",
+    };
+    const day = calculateWorkforceDay(
+      "2030-02-28",
+      [cook],
+      [monthly],
+      new Map(),
+      null,
+      [],
+    );
+    expect(workforceHour(day, "2030-02-28", 9).assigned).toHaveLength(1);
+    expect(
+      workforceHour(
+        calculateWorkforceDay(
+          "2030-02-27",
+          [cook],
+          [monthly],
+          new Map(),
+          null,
+          [],
+        ),
+        "2030-02-27",
+        9,
+      ).assigned,
+    ).toHaveLength(0);
+  });
+
+  it("uses the selected weekday and subscription start for weekly visits", () => {
+    const weekly: WorkforceBooking = {
+      ...booking,
+      schedule_type: "recurring",
+      recurrence_frequency: "weekly",
+      service_date: null,
+      subscription_start_date: "2030-01-05",
+      weekdays: [6],
+    };
+    const covered = new Map([["cook-1", ["area-1"]]]);
+    const before = calculateWorkforceDay(
+      "2029-12-29",
+      [cook],
+      [weekly],
+      covered,
+      "area-1",
+      [],
+    );
+    const matching = calculateWorkforceDay(
+      "2030-01-05",
+      [cook],
+      [weekly],
+      covered,
+      "area-1",
+      [],
+    );
+    const offDay = calculateWorkforceDay(
+      "2030-01-06",
+      [cook],
+      [weekly],
+      covered,
+      "area-1",
+      [],
+    );
+    expect(workforceHour(before, "2029-12-29", 9).assigned).toHaveLength(0);
+    expect(workforceHour(matching, "2030-01-05", 9).assigned).toHaveLength(1);
+    expect(workforceHour(offDay, "2030-01-06", 9).assigned).toHaveLength(0);
+  });
+
+  it("does not mark unconfirmed or partially matching windows as a free full hour", () => {
+    const partial = { ...cook, available_from: "08:30:00" };
+    const unconfirmed = {
+      ...cook,
+      id: "cook-2",
+      evening_available_from: null,
+      evening_available_to: null,
+    };
+    const day = calculateWorkforceDay(
+      "2030-01-05",
+      [partial, unconfirmed],
+      [],
+      new Map(),
+      null,
+      [],
+    );
+    expect(workforceHour(day, "2030-01-05", 8).available).toHaveLength(0);
+    expect(
+      workforceHour(day, "2030-01-05", 9).available.map(
+        (entry) => entry.cook.id,
+      ),
+    ).toEqual(["cook-1"]);
+  });
+
+  it("unions overlapping booking time when calculating utilization", () => {
+    const overlapping = {
+      ...booking,
+      start_time: "09:30:00",
+      end_time: "10:30:00",
+    };
+    const day = calculateWorkforceDay(
+      "2030-01-05",
+      [cook],
+      [booking, overlapping],
+      new Map(),
+      null,
+      [],
+    );
+    expect(day[0].utilization).toBe(19);
+    expect(workforceHour(day, "2030-01-05", 10).available).toHaveLength(0);
+  });
+
+  it("does not invent a recurring start date", () => {
+    expect(() =>
+      calculateWorkforceDay(
+        "2030-01-05",
+        [cook],
+        [{ ...booking, schedule_type: "recurring", service_date: null }],
+        new Map(),
+        null,
+        [],
+      ),
+    ).toThrow("missing its start date");
+  });
+
+  it("excludes approved full-day and partial-day leave only on overlapping hours", () => {
+    const leave: WorkforceLeave[] = [
+      {
+        cook_id: "cook-1",
+        leave_date: "2030-01-05",
+        start_time: "09:30:00",
+        end_time: "10:15:00",
+        status: "approved",
+      },
+      {
+        cook_id: "cook-2",
+        leave_date: "2030-01-05",
+        start_time: "00:00:00",
+        end_time: "24:00:00",
+        status: "approved",
+      },
+      {
+        cook_id: "cook-3",
+        leave_date: "2030-01-05",
+        start_time: "00:00:00",
+        end_time: "24:00:00",
+        status: "pending",
+      },
+      {
+        cook_id: "cook-4",
+        leave_date: "2030-01-05",
+        start_time: "00:00:00",
+        end_time: "24:00:00",
+        status: "rejected",
+      },
+      {
+        cook_id: "cook-5",
+        leave_date: "2030-01-06",
+        start_time: "00:00:00",
+        end_time: "24:00:00",
+        status: "approved",
+      },
+    ];
+    const cooks = [
+      cook,
+      ...[2, 3, 4, 5].map((n) => ({ ...cook, id: `cook-${n}` })),
+    ];
+    const day = calculateWorkforceDay(
+      "2030-01-05",
+      cooks,
+      [],
+      new Map(),
+      null,
+      leave,
+    );
+    const before = workforceHour(day, "2030-01-05", 8);
+    const overlap = workforceHour(day, "2030-01-05", 9);
+    const endOverlap = workforceHour(day, "2030-01-05", 10);
+    const after = workforceHour(day, "2030-01-05", 11);
+    expect(before.available.map((entry) => entry.cook.id)).toEqual([
+      "cook-1",
+      "cook-3",
+      "cook-4",
+      "cook-5",
+    ]);
+    expect(overlap.onLeave.map((entry) => entry.cook.id)).toEqual([
+      "cook-1",
+      "cook-2",
+    ]);
+    expect(overlap.available.map((entry) => entry.cook.id)).toEqual([
+      "cook-3",
+      "cook-4",
+      "cook-5",
+    ]);
+    expect(overlap.leaveImpact).toHaveLength(2);
+    expect(endOverlap.leaveImpact).toHaveLength(2);
+    expect(after.leaveImpact).toHaveLength(1);
+    expect(
+      calculateHiringRecommendation(4, overlap.available.length, 20),
+    ).toEqual({
+      status: "AVAILABLE",
+      required: 5,
+      additional: 2,
+    });
+  });
+
+  it("counts affected cooks without double-counting booking conflicts or duplicate leave", () => {
+    const leave: WorkforceLeave[] = [
+      {
+        cook_id: "cook-1",
+        leave_date: "2030-01-05",
+        start_time: "09:00:00",
+        end_time: "10:00:00",
+        status: "approved",
+      },
+      {
+        cook_id: "cook-1",
+        leave_date: "2030-01-05",
+        start_time: "09:15:00",
+        end_time: "09:30:00",
+        status: "approved",
+      },
+      {
+        cook_id: "cook-2",
+        leave_date: "2030-01-05",
+        start_time: "09:00:00",
+        end_time: "10:00:00",
+        status: "approved",
+      },
+      {
+        cook_id: "cook-3",
+        leave_date: "2030-01-05",
+        start_time: "09:00:00",
+        end_time: "10:00:00",
+        status: "approved",
+      },
+    ];
+    const cooks = [
+      cook,
+      { ...cook, id: "cook-2" },
+      { ...cook, id: "cook-3", is_active: false },
+    ];
+    const coverage = new Map([
+      ["cook-1", ["area-1"]],
+      ["cook-2", ["area-1"]],
+      ["cook-3", ["area-1"]],
+    ]);
+    const day = calculateWorkforceDay(
+      "2030-01-05",
+      cooks,
+      [booking],
+      coverage,
+      "area-1",
+      leave,
+    );
+    const result = workforceHour(day, "2030-01-05", 9);
+    expect(result.onLeave).toHaveLength(2);
+    expect(result.assigned).toHaveLength(1);
+    expect(result.leaveImpact.map((entry) => entry.cook.id)).toEqual([
+      "cook-2",
+    ]);
+    expect(result.available).toHaveLength(0);
+    expect(workforceHour(day, "2030-01-05", 10).onLeave).toHaveLength(0);
+  });
+
+  it("uses India-local midnight boundaries and scopes leave counts to the selected locality", () => {
+    const leave: WorkforceLeave[] = [
+      {
+        cook_id: "cook-1",
+        leave_date: "2030-01-05",
+        start_time: "00:00:00",
+        end_time: "24:00:00",
+        status: "approved",
+      },
+      {
+        cook_id: "cook-2",
+        leave_date: "2030-01-05",
+        start_time: "00:00:00",
+        end_time: "24:00:00",
+        status: "approved",
+      },
+    ];
+    const cooks = [cook, { ...cook, id: "cook-2" }];
+    const coverage = new Map([
+      ["cook-1", ["area-1"]],
+      ["cook-2", ["area-2"]],
+    ]);
+    const day = calculateWorkforceDay(
+      "2030-01-05",
+      cooks,
+      [],
+      coverage,
+      "area-1",
+      leave,
+    );
+    expect(workforceHour(day, "2030-01-05", 0).onLeave).toHaveLength(1);
+    expect(workforceHour(day, "2030-01-05", 23).onLeave).toHaveLength(1);
+    expect(workforceHour(day, "2030-01-06", 0).onLeave).toHaveLength(0);
+    expect(workforceHour(day, "2030-01-05", 0).leaveImpact).toHaveLength(0);
+  });
+});

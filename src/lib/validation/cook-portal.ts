@@ -6,6 +6,14 @@ import {
 
 const availabilityShape = cookApplicationSchema.shape;
 
+export const cookLocalitiesSchema = z
+  .object({
+    serviceAreaIds: z.array(z.uuid()).min(1).max(100)
+      .refine((ids) => new Set(ids).size === ids.length),
+    primaryId: z.uuid(),
+  })
+  .refine((value) => value.serviceAreaIds.includes(value.primaryId));
+
 export const cookProfileUpdateSchema = z.object({
   fullName: availabilityShape.fullName,
   experienceYears: availabilityShape.experienceYears,

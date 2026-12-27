@@ -164,7 +164,16 @@ export function CookScheduleClient({
         });
       }
 
-      const upcomingVisit = getNextCookVisit(booking, new Date(now));
+      let upcomingVisit = getNextCookVisit(booking, new Date(now));
+      while (
+        upcomingVisit &&
+        booking.excludedDates?.includes(upcomingVisit.serviceDate)
+      ) {
+        upcomingVisit = getNextCookVisit(
+          booking,
+          new Date(upcomingVisit.endAt + 1),
+        );
+      }
       if (upcomingVisit && !visitDates.has(upcomingVisit.serviceDate)) {
         entries.push({
           booking,
@@ -241,7 +250,9 @@ export function CookScheduleClient({
             : "Visit starts in";
 
           return (
-            <li key={`${booking.id}-${visit?.serviceDate ?? "loading"}`}>
+            <li
+              key={`${booking.id}-${visit?.serviceDate ?? booking.service_date ?? "loading"}`}
+            >
               <article className="rg-card grid gap-6 p-5 sm:p-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
                 <div>
                   <p className="inline-flex items-center gap-2 font-semibold">

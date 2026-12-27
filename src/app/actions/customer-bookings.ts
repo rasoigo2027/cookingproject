@@ -18,7 +18,8 @@ import {
   getCustomerBookingPartySizeForAvailability,
   isCustomerBookingChangeAllowed,
 } from "@/lib/customer-booking-management";
-import { getBookingEndTime } from "@/lib/validation/customer-booking";
+import { getEndTimeForDuration } from "@/lib/validation/customer-booking";
+import { getServiceDurationOptions } from "@/lib/service-durations";
 import { requireCustomerSession } from "@/lib/supabase/customer-session";
 import type { Database } from "@/types/database";
 import {
@@ -77,9 +78,30 @@ export async function searchAvailableCooks(
   if (!parsed.success) {
     return { error: "Check your address and timing details." };
   }
+  if (parsed.data.serviceDurationMinutes != null) {
+    const options = await getServiceDurationOptions(supabase);
+    if (
+      !options.some(
+        (option) =>
+          option.minutes === parsed.data.serviceDurationMinutes &&
+          option.enabled,
+      )
+    ) {
+      return {
+        error:
+          "This duration is no longer available. Refresh and choose again.",
+      };
+    }
+  }
 
   const { data, error } = await listAvailableCooks(supabase, parsed.data);
   if (error) {
+    if (error.message.includes("locality for this address")) {
+      return {
+        error:
+          "Edit your saved address and choose an active matching locality before booking.",
+      };
+    }
     if (error.message.includes("not enabled for bookings")) {
       return {
         error:
@@ -217,7 +239,12 @@ function getRescheduleRequest(
       error: "This booking's schedule needs support before it can be changed.",
     };
   }
-  if (getBookingEndTime(schedule.startTime, partySize) === null) {
+  if (
+    getEndTimeForDuration(
+      schedule.startTime,
+      booking.service_duration_minutes,
+    ) === null
+  ) {
     return {
       error:
         "Choose a start time that leaves enough time for this group before midnight.",
@@ -228,6 +255,7 @@ function getRescheduleRequest(
     request: {
       addressId: booking.address_id,
       partySize,
+      serviceDurationMinutes: booking.service_duration_minutes,
       frequency,
       scheduleType: schedule.scheduleType,
       serviceDate: schedule.serviceDate,
@@ -239,6 +267,9 @@ function getRescheduleRequest(
 }
 
 function getBookingChangeError(error: { message: string }) {
+  if (error.message.includes("locality for this address")) {
+    return "Edit your saved address and choose an active matching locality before rescheduling.";
+  }
   if (error.message.includes("2 hours")) {
     return "Changes must be made at least 2 hours before the next visit.";
   }
@@ -443,6 +474,18 @@ export async function createCustomerBooking(
     parsedMenuSelection.data,
   );
   if (error) {
+    if (error.message.includes("service duration is not enabled")) {
+      return {
+        error:
+          "This duration is no longer available. Refresh and choose again.",
+      };
+    }
+    if (error.message.includes("locality for this address")) {
+      return {
+        error:
+          "Edit your saved address and choose an active matching locality before booking.",
+      };
+    }
     if (
       error.message.includes("Some selected menu items are no longer available")
     ) {

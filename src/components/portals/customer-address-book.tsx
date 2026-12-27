@@ -13,6 +13,7 @@ import {
 import type { CustomerAddress } from "@/lib/database/customer-addresses";
 import { addressSuggestionSchema } from "@/lib/geocoding/google";
 import type { CustomerAddressField } from "@/lib/validation/customer-address";
+import type { ServiceArea } from "@/lib/validation/service-area";
 import { GoogleAddressSearch } from "@/components/portals/google-address-search";
 
 const initialState: CustomerAddressActionState = {};
@@ -28,10 +29,11 @@ const emptyValues: AddressFormValues = {
   city: "",
   state: "",
   postalCode: "",
+  serviceAreaId: "",
 };
 
 const fields: {
-  name: CustomerAddressField;
+  name: Exclude<CustomerAddressField, "serviceAreaId">;
   label: string;
   required: boolean;
   maxLength: number;
@@ -111,6 +113,7 @@ function valuesFromAddress(address: CustomerAddress): AddressFormValues {
     city: address.city,
     state: address.state,
     postalCode: address.postal_code,
+    serviceAreaId: address.service_area_id ?? "",
   };
 }
 
@@ -136,9 +139,11 @@ function ActionMessage({ state }: { state: CustomerAddressActionState }) {
 function AddressForm({
   address,
   browserKey,
+  localities,
 }: {
   address?: CustomerAddress;
   browserKey: string;
+  localities: ServiceArea[];
 }) {
   const [values, setValues] = useState(
     address ? valuesFromAddress(address) : emptyValues,
@@ -166,6 +171,13 @@ function AddressForm({
     message: string;
   } | null>(null);
   const formId = address ? `address-${address.id}` : "new-address";
+  const matchingLocalities = localities.filter(
+    (locality) =>
+      locality.postal_codes.includes(values.postalCode.trim()) &&
+      locality.city.toLowerCase() === values.city.trim().toLowerCase() &&
+      locality.state.toLowerCase() === values.state.trim().toLowerCase(),
+  );
+  const localityError = state.fieldErrors?.serviceAreaId?.[0];
 
   async function fillAddressFromLocation(latitude: number, longitude: number) {
     try {
@@ -373,11 +385,63 @@ function AddressForm({
             </div>
           );
         })}
+        <div className="sm:col-span-2">
+          <label
+            htmlFor={`${formId}-serviceAreaId`}
+            className="text-sm font-bold"
+          >
+            Locality
+          </label>
+          <select
+            id={`${formId}-serviceAreaId`}
+            name="serviceAreaId"
+            value={values.serviceAreaId}
+            onChange={(event) =>
+              setValues((current) => ({
+                ...current,
+                serviceAreaId: event.target.value,
+              }))
+            }
+            aria-invalid={Boolean(localityError)}
+            aria-describedby={`${formId}-locality-help${localityError ? ` ${formId}-locality-error` : ""}`}
+            className="rg-field mt-2 text-sm"
+          >
+            <option value="">Choose a locality</option>
+            {values.serviceAreaId &&
+              !matchingLocalities.some(
+                (area) => area.id === values.serviceAreaId,
+              ) && (
+                <option value={values.serviceAreaId} disabled>
+                  Previously selected locality no longer matches
+                </option>
+              )}
+            {matchingLocalities.map((area) => (
+              <option key={area.id} value={area.id}>
+                {area.name}
+              </option>
+            ))}
+          </select>
+          <p
+            id={`${formId}-locality-help`}
+            className="text-muted-foreground mt-1 text-sm"
+          >
+            {matchingLocalities.length
+              ? "Choose a locality before booking. You can save the address without one."
+              : "Enter your city, state and PIN to see matching localities. You can still save this address."}
+          </p>
+          {localityError && (
+            <p
+              id={`${formId}-locality-error`}
+              className="mt-1 text-sm text-red-800"
+            >
+              {localityError}
+            </p>
+          )}
+        </div>
       </div>
       {!address && (
         <p className="text-muted-foreground text-sm leading-relaxed">
-          We check PIN-code format only; this doesn’t confirm service
-          availability yet.
+          Saving an address does not confirm booking availability.
         </p>
       )}
       <button
@@ -413,9 +477,11 @@ function AddressForm({
 function AddressCard({
   address,
   browserKey,
+  localities,
 }: {
   address: CustomerAddress;
   browserKey: string;
+  localities: ServiceArea[];
 }) {
   const [defaultState, defaultAction, defaultPending] = useActionState(
     makeCustomerAddressDefault.bind(null, address.id),
@@ -455,6 +521,10 @@ function AddressCard({
               <p>
                 {address.city}, {address.state} {address.postal_code}
               </p>
+              <p>
+                {localities.find((area) => area.id === address.service_area_id)
+                  ?.name ?? "Choose an active locality before booking"}
+              </p>
             </div>
           </div>
 
@@ -474,7 +544,11 @@ function AddressCard({
               <summary className="text-primary hover:text-foreground min-h-11 cursor-pointer items-center py-2 text-sm font-bold underline underline-offset-4">
                 Edit
               </summary>
-              <AddressForm address={address} browserKey={browserKey} />
+              <AddressForm
+                address={address}
+                browserKey={browserKey}
+                localities={localities}
+              />
             </details>
             <form
               action={deleteAction}
@@ -508,9 +582,11 @@ function AddressCard({
 export function CustomerAddressBook({
   addresses,
   browserKey,
+  localities,
 }: {
   addresses: CustomerAddress[];
   browserKey: string;
+  localities: ServiceArea[];
 }) {
   return (
     <div className="mt-8 max-w-3xl space-y-10">
@@ -528,7 +604,7 @@ export function CustomerAddressBook({
         </div>
         {addresses.length === 0 ? (
           <p className="text-muted-foreground mt-3 leading-relaxed">
-            No saved addresses yet. Add one above to get started.
+            No saved addresses yet. Add one below to get started.
           </p>
         ) : (
           <ul className="mt-5 space-y-4">
@@ -537,6 +613,7 @@ export function CustomerAddressBook({
                 key={address.id}
                 address={address}
                 browserKey={browserKey}
+                localities={localities}
               />
             ))}
           </ul>
@@ -560,7 +637,7 @@ export function CustomerAddressBook({
             </p>
           </div>
         </div>
-        <AddressForm browserKey={browserKey} />
+        <AddressForm browserKey={browserKey} localities={localities} />
       </section>
     </div>
   );

@@ -127,6 +127,14 @@ values (
   true
 );
 
+insert into public.cook_documents (cook_id, kind, object_path, status)
+select cook_id, kind, cook_id::text || '/' || kind, 'approved'
+from unnest(array[
+  'f3000000-0000-4000-8000-000000000003'::uuid,
+  'f3000000-0000-4000-8000-000000000004'::uuid
+]) as cook_id
+cross join unnest(array['identity','address','police','photo']) as kind;
+
 update public.cook_profiles
 set is_active = false
 where service_postal_codes @> array['411001']
@@ -164,6 +172,19 @@ select
   '20:00',
   true
 from generate_series(1, 9) as cook_number;
+
+insert into public.service_areas (id, name, city, state, postal_codes, is_active)
+values ('f3000000-0000-4000-8000-000000000005', 'Menu Test Locality',
+  'Pune', 'Maharashtra', array['411001'], true);
+update public.customer_addresses
+set service_area_id = 'f3000000-0000-4000-8000-000000000005'
+where id = 'f3000000-0000-4000-8000-000000000002';
+insert into public.cook_service_areas (cook_id, service_area_id)
+select id, 'f3000000-0000-4000-8000-000000000005'
+from public.cook_profiles where is_active and service_postal_codes @> array['411001'];
+update public.cook_profiles
+set primary_service_area_id = 'f3000000-0000-4000-8000-000000000005'
+where is_active and service_postal_codes @> array['411001'];
 
 select ok(
   public.is_booking_service_area_ready('411001'),
@@ -638,6 +659,21 @@ values (
   '20:00',
   true
 );
+
+insert into public.cook_service_areas (cook_id, service_area_id)
+values
+  ('f3000000-0000-4000-8000-000000000007', 'f3000000-0000-4000-8000-000000000005'),
+  ('f3000000-0000-4000-8000-000000000008', 'f3000000-0000-4000-8000-000000000005');
+update public.cook_profiles
+set primary_service_area_id = 'f3000000-0000-4000-8000-000000000005'
+where id in ('f3000000-0000-4000-8000-000000000007', 'f3000000-0000-4000-8000-000000000008');
+insert into public.cook_documents (cook_id, kind, object_path, status)
+select cook_id, kind, cook_id::text || '/' || kind, 'approved'
+from unnest(array[
+  'f3000000-0000-4000-8000-000000000007'::uuid,
+  'f3000000-0000-4000-8000-000000000008'::uuid
+]) as cook_id
+cross join unnest(array['identity','address','police','photo']) as kind;
 
 create temporary table created_weekly_booking as
 select public.create_customer_booking_with_menu_and_party_size(
