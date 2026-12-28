@@ -6,6 +6,12 @@ vi.mock("@/app/actions/admin-occurrence", () => ({
   findOccurrenceCooks: vi.fn(),
   reassignOccurrence: vi.fn(),
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/app/actions/occurrence-execution", () => ({
+  transitionAdminOccurrence: vi.fn(),
+  transitionCookOccurrence: vi.fn(),
+  transitionCustomerOccurrence: vi.fn(),
+}));
 import { AdminOccurrenceAssignment } from "@/components/portals/admin-occurrence-assignment";
 
 const occurrence = {
@@ -26,6 +32,8 @@ describe("admin occurrence assignment", () => {
         occurrence,
         assignedCook: null,
         bookingConfirmed: true,
+        execution: null,
+        now: Date.parse("2030-01-08T02:00:00Z"),
       }),
     );
     expect(html).toContain("8 Jan 2030");
@@ -34,24 +42,26 @@ describe("admin occurrence assignment", () => {
     expect(html).toContain("Status: planned");
     expect(html).toContain("Check eligible cooks");
     expect(html).toContain(`name="occurrenceId" value="${occurrence.id}"`);
-    expect(html).toContain("not yet available in the cook schedule");
+    expect(html).toContain("Flag for review");
   });
 
-  it("shows the assigned cook without allowing a duplicate assignment", () => {
+  it("offers occurrence-specific reassignment for an assigned future visit", () => {
     const html = renderToStaticMarkup(
       createElement(AdminOccurrenceAssignment, {
         occurrence: {
           ...occurrence,
           status: "scheduled",
-          assigned_cook_id: "cook",
+          assigned_cook_id: "a4000000-0000-4000-8000-000000000003",
         },
         assignedCook: "Cook A",
         bookingConfirmed: true,
+        execution: null,
+        now: Date.parse("2030-01-08T02:00:00Z"),
       }),
     );
     expect(html).toContain("Status: scheduled");
     expect(html).toContain("Cook A");
-    expect(html).not.toContain("Check eligible cooks");
+    expect(html).toContain("Check eligible cooks");
   });
 
   it("does not offer assignment for a cancelled booking", () => {
@@ -60,6 +70,8 @@ describe("admin occurrence assignment", () => {
         occurrence,
         assignedCook: null,
         bookingConfirmed: false,
+        execution: null,
+        now: Date.parse("2030-01-08T02:00:00Z"),
       }),
     );
     expect(html).not.toContain("Check eligible cooks");
@@ -80,16 +92,91 @@ describe("admin occurrence assignment", () => {
           occurrence,
           assignedCook: null,
           bookingConfirmed: true,
+          execution: null,
+          now: Date.parse("2030-01-08T02:00:00Z"),
         }),
         createElement(AdminOccurrenceAssignment, {
           occurrence: second,
           assignedCook: null,
           bookingConfirmed: true,
+          execution: null,
+          now: Date.parse("2030-01-08T02:00:00Z"),
         }),
       ),
     );
     expect(html).toContain(`name="occurrenceId" value="${occurrence.id}"`);
     expect(html).toContain(`name="occurrenceId" value="${second.id}"`);
     expect(html).toContain("11:00–12:30");
+  });
+
+  it("shows unassigned execution and inconsistent timestamps without claiming verification", () => {
+    const html = renderToStaticMarkup(
+      createElement(AdminOccurrenceAssignment, {
+        occurrence,
+        assignedCook: null,
+        bookingConfirmed: true,
+        execution: {
+          occurrence_id: occurrence.id,
+          execution_status: "completed",
+          arrived_at: null,
+          verified_at: null,
+          started_at: "2030-01-08T04:00:00Z",
+          completed_at: "2030-01-08T03:00:00Z",
+        },
+        now: Date.parse("2030-01-08T06:00:00Z"),
+      }),
+    );
+    expect(html).toContain("Unassigned execution");
+    expect(html).toContain("timestamps or visit status are inconsistent");
+    expect(html).toContain("Customer verification not recorded");
+    expect(html).toContain("Service start:");
+    expect(html).toContain("Service finish:");
+  });
+
+  it("flags missing arrival and unfinished service after the scheduled window", () => {
+    const scheduled = {
+      ...occurrence,
+      status: "scheduled" as const,
+      assigned_cook_id: "cook",
+    };
+    const html = renderToStaticMarkup(
+      createElement(AdminOccurrenceAssignment, {
+        occurrence: scheduled,
+        assignedCook: "Cook A",
+        bookingConfirmed: true,
+        execution: {
+          occurrence_id: occurrence.id,
+          execution_status: "in_progress",
+          arrived_at: null,
+          verified_at: null,
+          started_at: "2030-01-08T04:00:00Z",
+          completed_at: null,
+        },
+        now: Date.parse("2030-01-08T06:00:00Z"),
+      }),
+    );
+    expect(html).toContain("Arrival has not been recorded");
+    expect(html).toContain("completion has not been recorded");
+  });
+
+  it("identifies a verified execution without an assigned cook", () => {
+    const html = renderToStaticMarkup(
+      createElement(AdminOccurrenceAssignment, {
+        occurrence,
+        assignedCook: null,
+        bookingConfirmed: true,
+        execution: {
+          occurrence_id: occurrence.id,
+          execution_status: "verified",
+          arrived_at: "2030-01-08T03:30:00Z",
+          verified_at: "2030-01-08T03:35:00Z",
+          started_at: null,
+          completed_at: null,
+        },
+        now: Date.parse("2030-01-08T03:36:00Z"),
+      }),
+    );
+    expect(html).toContain("Unassigned verified execution");
+    expect(html).toContain("Customer verification recorded");
   });
 });

@@ -10,6 +10,7 @@ import { getServiceDurationOptions } from "@/lib/service-durations";
 import { AdminRisePricing } from "@/components/portals/admin-rise-pricing";
 import { AdminRecordPayout } from "@/components/portals/admin-record-payout";
 import { AdminHistoricalReconciliation } from "@/components/portals/admin-historical-reconciliation";
+import { AdminOccurrencePayoutReview } from "@/components/portals/admin-occurrence-payout-review";
 import { AdminServiceAreas } from "@/components/portals/admin-service-areas";
 import { AdminSupportRequests } from "@/components/portals/admin-support-requests";
 import { AdminCompletedVisits } from "@/components/portals/admin-completed-visits";
@@ -129,12 +130,17 @@ export default async function AdminSection({
   }
 
   if (section === "payments") {
-    const rawPage = Number((await searchParams).reviewPage);
+    const paymentParams = await searchParams;
+    const rawPage = Number(paymentParams.reviewPage);
     const reviewPage =
       Number.isSafeInteger(rawPage) && rawPage > 0
         ? Math.min(rawPage, 100000)
         : 1;
-    const [settingResult, cooksResult, visitsResult, historicalResult] =
+    const rawOccurrencePage = Number(paymentParams.occurrencePage);
+    const occurrencePage = Number.isSafeInteger(rawOccurrencePage) && rawOccurrencePage > 0
+      ? Math.min(rawOccurrencePage, 100000)
+      : 1;
+    const [settingResult, cooksResult, visitsResult, historicalResult, occurrenceResult, reconciliationResult] =
       await Promise.all([
         admin
           .from("platform_settings")
@@ -149,6 +155,12 @@ export default async function AdminSection({
         admin
           .rpc("historical_visits_for_reconciliation", {}, { count: "exact" })
           .range((reviewPage - 1) * 20, reviewPage * 20 - 1),
+        admin
+          .rpc("admin_occurrence_payout_review", {}, { count: "exact" })
+          .order("service_date", { ascending: false })
+          .order("occurrence_id")
+          .range((occurrencePage - 1) * 20, occurrencePage * 20 - 1),
+        admin.rpc("admin_occurrence_payout_reconciliation"),
       ]);
     const { data, error } = settingResult;
     if (error) {
@@ -169,6 +181,11 @@ export default async function AdminSection({
         cause: historicalResult.error,
       });
     }
+    if (occurrenceResult.error || reconciliationResult.error) {
+      throw new Error("Unable to load individual visit earnings review.", {
+        cause: occurrenceResult.error ?? reconciliationResult.error,
+      });
+    }
 
     return (
       <PortalShell kind="admin" section="payments">
@@ -187,6 +204,12 @@ export default async function AdminSection({
         <AdminHistoricalReconciliation
           visits={historicalResult.data ?? []}
           cooks={cooksResult.data ?? []}
+        />
+        <AdminOccurrencePayoutReview
+          rows={occurrenceResult.data}
+          counts={reconciliationResult.data}
+          page={occurrencePage}
+          total={occurrenceResult.count ?? 0}
         />
         {(historicalResult.count ?? 0) > 20 && (
           <nav

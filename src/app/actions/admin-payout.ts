@@ -19,7 +19,8 @@ const payoutRecordSchema = z.object({
   cookId: z.uuid(),
   amount: z.coerce.number().min(0),
   periodLabel: z.string().trim().min(1).max(100),
-  referenceNote: z.string().trim().max(500).nullable(),
+  referenceNote: z.string().trim().min(1, "Enter transfer evidence.").max(500),
+  transferConfirmed: z.literal("on", "Confirm the transfer was completed."),
   visitIds: z
     .array(z.uuid())
     .min(1, "Choose at least one completed visit.")
@@ -113,7 +114,8 @@ export async function recordCookPayout(
     cookId: formData.get("cookId"),
     amount: formData.get("amount"),
     periodLabel: formData.get("periodLabel"),
-    referenceNote: formData.get("referenceNote") || null,
+    referenceNote: formData.get("referenceNote"),
+    transferConfirmed: formData.get("transferConfirmed"),
     visitIds: formData.getAll("visitIds"),
   });
   if (!parsed.success) {
@@ -124,13 +126,14 @@ export async function recordCookPayout(
   }
 
   const { admin, userId } = await requireAdminSession();
-  const { error } = await admin.rpc("record_cook_payout_for_visits", {
+  const { error } = await admin.rpc("record_confirmed_cook_payout_for_visits", {
     p_cook_id: parsed.data.cookId,
     p_amount: parsed.data.amount,
     p_period_label: parsed.data.periodLabel,
     p_reference_note: parsed.data.referenceNote,
     p_recorded_by: userId,
     p_visit_ids: parsed.data.visitIds,
+    p_transfer_confirmed: true,
   });
   if (error) {
     return {

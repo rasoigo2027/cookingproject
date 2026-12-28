@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   calculateWorkforceDay,
   applyWorkforceAssignments,
+  summarizeOccurrenceDemand,
   workforceHour,
   type WorkforceBooking,
   type WorkforceCook,
   type WorkforceLeave,
+  type WorkforceOccurrence,
 } from "@/lib/workforce";
 import { calculateHiringRecommendation } from "@/lib/workforce-planning";
 
@@ -33,6 +35,182 @@ const booking: WorkforceBooking = {
 };
 
 describe("workforce day", () => {
+  it("uses scheduled occurrence intervals without reserving planned or cancelled visits", () => {
+    const base: WorkforceOccurrence = {
+      id: "occurrence-1",
+      booking_id: "booking-1",
+      service_date: "2030-01-05",
+      start_time: "09:00:00",
+      end_time: "09:30:00",
+      status: "scheduled",
+      assigned_cook_id: "cook-1",
+      address_id: "address-1",
+      service_area_id: "area-1",
+      interval_start: "2030-01-05T09:00:00+05:30",
+      interval_end: "2030-01-05T09:30:00+05:30",
+      interval_source: "scheduled",
+    };
+    const occurrences: WorkforceOccurrence[] = [
+      base,
+      {
+        ...base,
+        id: "occurrence-2",
+        start_time: "10:00:00",
+        end_time: "11:30:00",
+        interval_start: "2030-01-05T10:00:00+05:30",
+        interval_end: "2030-01-05T11:30:00+05:30",
+      },
+      {
+        ...base,
+        id: "occurrence-3",
+        booking_id: "booking-2",
+        assigned_cook_id: "cook-2",
+        start_time: "09:15:00",
+        end_time: "10:45:00",
+        interval_start: "2030-01-05T09:15:00+05:30",
+        interval_end: "2030-01-05T10:45:00+05:30",
+      },
+      {
+        ...base,
+        id: "planned",
+        status: "planned",
+        assigned_cook_id: null,
+        start_time: "08:00:00",
+        interval_start: "2030-01-05T08:00:00+05:30",
+      },
+      {
+        ...base,
+        id: "cancelled",
+        status: "cancelled",
+        assigned_cook_id: null,
+        start_time: "08:00:00",
+        interval_start: "2030-01-05T08:00:00+05:30",
+      },
+    ];
+    const day = calculateWorkforceDay(
+      "2030-01-05",
+      [cook, { ...cook, id: "cook-2" }],
+      [],
+      new Map(),
+      null,
+      [],
+      occurrences,
+    );
+    expect(workforceHour(day, "2030-01-05", 8).available).toHaveLength(2);
+    const nine = workforceHour(day, "2030-01-05", 9);
+    expect(nine.assigned).toHaveLength(2);
+    expect(nine.occurrencePeak).toBe(2);
+    expect(
+      calculateHiringRecommendation(nine.occurrencePeak, 0, 20),
+    ).toMatchObject({ required: 3 });
+    expect(workforceHour(day, "2030-01-05", 11).occurrencePeak).toBe(1);
+    expect(day[0].occurrenceOverlap).toBe(false);
+  });
+
+  it("flags overlaps involving an individual occurrence and a legacy reservation", () => {
+    const day = calculateWorkforceDay(
+      "2030-01-05",
+      [cook],
+      [booking],
+      new Map(),
+      null,
+      [],
+      [
+        {
+          id: "occurrence",
+          booking_id: "another-booking",
+          service_date: "2030-01-05",
+          start_time: "09:30",
+          end_time: "10:30",
+          status: "scheduled",
+          assigned_cook_id: "cook-1",
+          address_id: "address-1",
+          service_area_id: "area-1",
+          interval_start: "2030-01-05T09:30:00+05:30",
+          interval_end: "2030-01-05T10:30:00+05:30",
+          interval_source: "scheduled",
+        },
+      ],
+    );
+    expect(day[0].occurrenceOverlap).toBe(true);
+    expect(workforceHour(day, "2030-01-05", 9).available).toHaveLength(0);
+  });
+
+  it("attributes hourly demand to the visit locality and uses completed actual intervals", () => {
+    const visit: WorkforceOccurrence = {
+      id: "visit-1",
+      booking_id: "booking",
+      service_date: "2030-01-05",
+      start_time: "09:00",
+      end_time: "10:00",
+      status: "completed",
+      assigned_cook_id: "cook-1",
+      address_id: "address-1",
+      service_area_id: "area-2",
+      interval_start: "2030-01-05T10:15:00+05:30",
+      interval_end: "2030-01-05T11:15:00+05:30",
+      interval_source: "actual",
+    };
+    const planned: WorkforceOccurrence = {
+      ...visit,
+      id: "visit-2",
+      status: "planned",
+      assigned_cook_id: null,
+      interval_source: "scheduled",
+      interval_start: "2030-01-05T10:30:00+05:30",
+      interval_end: "2030-01-05T11:30:00+05:30",
+    };
+    expect(
+      summarizeOccurrenceDemand([visit, planned], "2030-01-05", 9, "area-2"),
+    ).toEqual({ assigned: 0, unassignedPlanned: 0, peak: 0 });
+    expect(
+      summarizeOccurrenceDemand([visit, planned], "2030-01-05", 10, "area-1")
+        .peak,
+    ).toBe(0);
+    expect(
+      summarizeOccurrenceDemand([visit, planned], "2030-01-05", 10, "area-2"),
+    ).toEqual({ assigned: 1, unassignedPlanned: 1, peak: 1 });
+    const day = calculateWorkforceDay(
+      "2030-01-05",
+      [cook],
+      [],
+      new Map(),
+      null,
+      [],
+      [visit],
+    );
+    expect(workforceHour(day, "2030-01-05", 9).assigned).toHaveLength(0);
+    expect(workforceHour(day, "2030-01-05", 10).assigned).toHaveLength(1);
+    expect(
+      summarizeOccurrenceDemand(
+        [{ ...visit, status: "planned" }],
+        "2030-01-05",
+        10,
+        "area-2",
+      ).peak,
+    ).toBe(1);
+    expect(
+      summarizeOccurrenceDemand(
+        [{ ...visit, status: "cancelled" }],
+        "2030-01-05",
+        10,
+        "area-2",
+      ).peak,
+    ).toBe(0);
+    const laggingStatus = calculateWorkforceDay(
+      "2030-01-05",
+      [cook],
+      [],
+      new Map(),
+      null,
+      [],
+      [{ ...visit, status: "planned" }],
+    );
+    expect(workforceHour(laggingStatus, "2030-01-05", 10).assigned).toHaveLength(
+      1,
+    );
+  });
+
   it("calculates peak simultaneous visits rather than cooks booked at any point in an hour", () => {
     const cooks = [cook, { ...cook, id: "cook-2" }];
     const first = { ...booking, start_time: "09:00:00", end_time: "09:20:00" };

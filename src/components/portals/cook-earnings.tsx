@@ -20,6 +20,8 @@ export async function CookEarnings() {
     payoutsResult,
     assignmentsResult,
     basePrices,
+    occurrenceBookingsResult,
+    occurrenceEarningsResult,
   ] = await Promise.all([
     admin
       .from("platform_settings")
@@ -48,6 +50,13 @@ export async function CookEarnings() {
       .eq("assigned_cook_id", userId)
       .eq("status", "reassigned"),
     getServiceBasePrices(admin),
+    supabase.rpc("cook_occurrence_backed_bookings"),
+    supabase
+      .rpc("my_occurrence_earnings_review", {}, { count: "exact" })
+      .eq("execution_status", "completed")
+      .order("service_date", { ascending: false })
+      .order("occurrence_id")
+      .range(0, 19),
   ]);
 
   if (settingsResult.error) {
@@ -75,13 +84,28 @@ export async function CookEarnings() {
       cause: assignmentsResult.error,
     });
   }
-  const originalBookings = bookingsResult.data ?? [];
+  if (occurrenceBookingsResult.error) {
+    throw new Error("Unable to distinguish individual visit earnings.", {
+      cause: occurrenceBookingsResult.error,
+    });
+  }
+  if (occurrenceEarningsResult.error) {
+    throw new Error("Unable to load individual visit earnings review.", {
+      cause: occurrenceEarningsResult.error,
+    });
+  }
+  const occurrenceBookingIds = new Set(
+    occurrenceBookingsResult.data.map(({ booking_id }) => booking_id),
+  );
+  const originalBookings = (bookingsResult.data ?? []).filter(
+    (booking) => !occurrenceBookingIds.has(booking.id),
+  );
   const originalIds = new Set(originalBookings.map((booking) => booking.id));
   const replacementIds = [
     ...new Set(
       assignmentsResult.data.map((assignment) => assignment.booking_id),
     ),
-  ].filter((id) => !originalIds.has(id));
+  ].filter((id) => !originalIds.has(id) && !occurrenceBookingIds.has(id));
   const replacementResult = replacementIds.length
     ? await supabase
         .from("customer_bookings")
@@ -153,7 +177,7 @@ export async function CookEarnings() {
             {formatEarningAmount(earnings.earnedAmount)}
           </p>
           <p className="text-on-primary-soft mt-1 text-sm">
-            Estimated value from confirmed completed visits
+            Estimated value from completed legacy visits
           </p>
         </div>
         <div className="border-border bg-card rounded-2xl border p-6">
@@ -162,21 +186,66 @@ export async function CookEarnings() {
             {formatEarningAmount(earnings.pendingAmount)}
           </p>
           <p className="text-muted-foreground mt-1 text-sm">
-            Pending scheduled value
+            Legacy scheduled estimate
           </p>
         </div>
       </div>
 
       <p className="bg-sun-soft/45 mt-6 rounded-xl px-4 py-3 text-sm leading-relaxed">
-        New visit earnings appear only after the start and finish are confirmed.
-        Earlier schedule-based estimates are shown separately below. Amounts
-        remain estimates until payments are enabled and settled by admin.
+        Legacy earnings use current settings and are estimates. Individual
+        visits are reviewed separately and are not included in these amounts.
       </p>
+
+      <section className="mt-8" aria-labelledby="individual-earnings-heading">
+        <h2 id="individual-earnings-heading" className="font-serif text-2xl">
+          Individual visit earnings
+        </h2>
+        <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
+          Completed individual visits are reviewed separately. Amounts cannot be
+          calculated until the financial source is verified for each visit.
+        </p>
+        {occurrenceEarningsResult.data.length === 0 ? (
+          <p className="border-border bg-card text-muted-foreground mt-4 rounded-2xl border border-dashed p-6">
+            No completed individual visits yet.
+          </p>
+        ) : (
+          <ol className="divide-border border-border mt-4 divide-y rounded-2xl border">
+            {occurrenceEarningsResult.data.map((visit) => (
+              <li key={visit.occurrence_id} className="p-5">
+                <p className="font-semibold">
+                  {new Intl.DateTimeFormat("en-IN", {
+                    dateStyle: "medium",
+                    timeZone: "Asia/Kolkata",
+                  }).format(new Date(`${visit.service_date}T00:00:00+05:30`))}
+                </p>
+                <p className="text-muted-foreground mt-1 break-all text-sm">
+                  Individual visit {visit.occurrence_id}
+                </p>
+                <p className="mt-2 text-sm">
+                  {visit.review_state === "paid"
+                    ? "Payout recorded"
+                    : visit.review_state === "blocked_compensation_policy"
+                      ? "Awaiting financial source review"
+                      : visit.review_state === "blocked_missing_quote" ||
+                          visit.review_state === "blocked_quote_mismatch"
+                        ? "Awaiting a confirmed price and compensation review"
+                        : "Needs admin review"}
+                </p>
+              </li>
+            ))}
+          </ol>
+        )}
+        {(occurrenceEarningsResult.count ?? 0) > 20 && (
+          <p className="text-muted-foreground mt-3 text-sm">
+            Showing the 20 most recent completed individual visits.
+          </p>
+        )}
+      </section>
 
       <section className="mt-8" aria-labelledby="confirmed-earnings-heading">
         <div className="flex items-end justify-between gap-4">
           <h2 id="confirmed-earnings-heading" className="font-serif text-2xl">
-            Confirmed completed visits
+            Completed legacy visits
           </h2>
           <span className="text-muted-foreground text-sm">
             {earnings.entries.length}{" "}
@@ -190,10 +259,10 @@ export async function CookEarnings() {
               <CalendarCheck size={22} aria-hidden="true" />
             </span>
             <p className="mt-4 font-serif text-2xl">
-              No confirmed completed visits yet
+              No completed legacy visits yet
             </p>
             <p className="text-muted-foreground mt-2 text-sm">
-              Earnings estimates appear here after the visit is completed.
+              Legacy earnings estimates appear here after completion.
             </p>
           </div>
         ) : (
@@ -235,7 +304,7 @@ export async function CookEarnings() {
           href="/cook/completed-visits"
           className="text-primary mt-4 inline-flex min-h-11 items-center font-bold underline underline-offset-4"
         >
-          View OTP-verified completed visits
+          View visit history
         </Link>
       </section>
       <section className="mt-8" aria-labelledby="historical-earnings-heading">

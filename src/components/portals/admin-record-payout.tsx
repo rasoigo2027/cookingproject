@@ -118,16 +118,21 @@ export function AdminRecordPayout({
       </div>
       <div>
         <label htmlFor="payout-reference" className="text-sm font-bold">
-          Reference note <span className="font-normal">(optional)</span>
+          Transfer reference or evidence
         </label>
         <textarea
           id="payout-reference"
           name="referenceNote"
           rows={3}
           maxLength={500}
+          required
           className="rg-field mt-2"
         />
       </div>
+      <label className="flex items-start gap-3 text-sm">
+        <input type="checkbox" name="transferConfirmed" required className="mt-1" />
+        <span>I confirm the transfer was completed and the reference is accurate.</span>
+      </label>
       <button
         type="submit"
         disabled={pending || cookVisits.length === 0}

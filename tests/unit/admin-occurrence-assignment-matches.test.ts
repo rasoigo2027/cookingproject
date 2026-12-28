@@ -11,6 +11,12 @@ vi.mock("@/app/actions/admin-occurrence", () => ({
   findOccurrenceCooks: vi.fn(),
   reassignOccurrence: vi.fn(),
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/app/actions/occurrence-execution", () => ({
+  transitionAdminOccurrence: vi.fn(),
+  transitionCookOccurrence: vi.fn(),
+  transitionCustomerOccurrence: vi.fn(),
+}));
 import { AdminOccurrenceAssignment } from "@/components/portals/admin-occurrence-assignment";
 
 describe("eligible occurrence cooks", () => {
@@ -39,6 +45,8 @@ describe("eligible occurrence cooks", () => {
         },
         assignedCook: null,
         bookingConfirmed: true,
+        execution: null,
+        now: Date.parse("2030-01-08T02:00:00Z"),
       }),
     );
     expect(html).toContain('name="occurrenceId" value="visit-1"');

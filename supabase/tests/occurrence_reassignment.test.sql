@@ -184,20 +184,20 @@ select is((select count(*)::int from public.my_completed_cook_visits()
  'the original cook cannot claim the completed reassigned visit');
 reset role;
 set local role service_role;
-select throws_ok($$ select public.record_cook_payout_for_visits(
- 'a4000000-0000-4000-8000-000000000003',100,'Test',null,'a4000000-0000-4000-8000-000000000002',
+select throws_ok($$ select public.record_confirmed_cook_payout_for_visits(
+ 'a4000000-0000-4000-8000-000000000003',100,'Test','Bank reference','a4000000-0000-4000-8000-000000000002',
  array[(select id from public.booking_visits where booking_id = 'a4000000-0000-4000-8000-000000000008'
-   and service_date = (select day from occurrence_date))]) $$,
+   and service_date = (select day from occurrence_date))],true) $$,
  'P0001','One or more visits cannot be included in this payout','the original cook cannot be paid for the reassigned visit');
-select lives_ok($$ select public.record_cook_payout_for_visits(
- 'a4000000-0000-4000-8000-000000000004',100,'Test',null,'a4000000-0000-4000-8000-000000000002',
+select lives_ok($$ select public.record_confirmed_cook_payout_for_visits(
+ 'a4000000-0000-4000-8000-000000000004',100,'Test','Bank reference','a4000000-0000-4000-8000-000000000002',
  array[(select id from public.booking_visits where booking_id = 'a4000000-0000-4000-8000-000000000008'
-   and service_date = (select day from occurrence_date))]) $$,
+   and service_date = (select day from occurrence_date))],true) $$,
  'the actual cook can be paid for the reassigned visit');
-select throws_ok($$ select public.record_cook_payout_for_visits(
- 'a4000000-0000-4000-8000-000000000004',100,'Duplicate',null,'a4000000-0000-4000-8000-000000000002',
+select throws_ok($$ select public.record_confirmed_cook_payout_for_visits(
+ 'a4000000-0000-4000-8000-000000000004',100,'Duplicate','Bank reference','a4000000-0000-4000-8000-000000000002',
  array[(select id from public.booking_visits where booking_id = 'a4000000-0000-4000-8000-000000000008'
-   and service_date = (select day from occurrence_date))]) $$,
+   and service_date = (select day from occurrence_date))],true) $$,
  'P0001','One or more visits cannot be included in this payout','the same completed visit cannot be paid twice');
 reset role;
 

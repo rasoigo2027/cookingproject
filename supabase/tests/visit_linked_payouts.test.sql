@@ -39,31 +39,31 @@ select ok(not has_function_privilege('authenticated',
 set local role service_role;
 select is((select count(*)::int from public.unpaid_cook_payout_visits()), 2,
  'only completed visits after the cutover are offered');
-select throws_ok($$ select public.record_cook_payout_for_visits(
- 'a2000000-0000-4000-8000-000000000002',100,'test',null,
- 'a2000000-0000-4000-8000-000000000003',array['a2000000-0000-4000-8000-000000000009']::uuid[]) $$,
+select throws_ok($$ select public.record_confirmed_cook_payout_for_visits(
+ 'a2000000-0000-4000-8000-000000000002',100,'test','Bank reference',
+ 'a2000000-0000-4000-8000-000000000003',array['a2000000-0000-4000-8000-000000000009']::uuid[],true) $$,
  'P0001','One or more visits cannot be included in this payout','legacy visit is blocked');
-select throws_ok($$ select public.record_cook_payout_for_visits(
- 'a2000000-0000-4000-8000-000000000002',100,'test',null,
- 'a2000000-0000-4000-8000-000000000003',array['a2000000-0000-4000-8000-000000000010']::uuid[]) $$,
+select throws_ok($$ select public.record_confirmed_cook_payout_for_visits(
+ 'a2000000-0000-4000-8000-000000000002',100,'test','Bank reference',
+ 'a2000000-0000-4000-8000-000000000003',array['a2000000-0000-4000-8000-000000000010']::uuid[],true) $$,
  'P0001','One or more visits cannot be included in this payout','unfinished visit is blocked');
-select throws_ok($$ select public.record_cook_payout_for_visits(
- 'a2000000-0000-4000-8000-000000000004',100,'test',null,
- 'a2000000-0000-4000-8000-000000000003',array['a2000000-0000-4000-8000-000000000007']::uuid[]) $$,
+select throws_ok($$ select public.record_confirmed_cook_payout_for_visits(
+ 'a2000000-0000-4000-8000-000000000004',100,'test','Bank reference',
+ 'a2000000-0000-4000-8000-000000000003',array['a2000000-0000-4000-8000-000000000007']::uuid[],true) $$,
  'P0001','One or more visits cannot be included in this payout','a different cook cannot receive this visit');
-select throws_ok($$ select public.record_cook_payout_for_visits(
- 'a2000000-0000-4000-8000-000000000002',100,'test',null,
- 'a2000000-0000-4000-8000-000000000003',array['a2000000-0000-4000-8000-000000000007','a2000000-0000-4000-8000-000000000007']::uuid[]) $$,
+select throws_ok($$ select public.record_confirmed_cook_payout_for_visits(
+ 'a2000000-0000-4000-8000-000000000002',100,'test','Bank reference',
+ 'a2000000-0000-4000-8000-000000000003',array['a2000000-0000-4000-8000-000000000007','a2000000-0000-4000-8000-000000000007']::uuid[],true) $$,
  'P0001','Invalid payout details','duplicate visits in a payout are rejected');
 create temporary table created_payout as
-select public.record_cook_payout_for_visits(
- 'a2000000-0000-4000-8000-000000000002',100,'First payout',null,
- 'a2000000-0000-4000-8000-000000000003',array['a2000000-0000-4000-8000-000000000007']::uuid[]) as id;
+select public.record_confirmed_cook_payout_for_visits(
+ 'a2000000-0000-4000-8000-000000000002',100,'First payout','Bank reference',
+ 'a2000000-0000-4000-8000-000000000003',array['a2000000-0000-4000-8000-000000000007']::uuid[],true) as id;
 select is((select count(*)::int from public.unpaid_cook_payout_visits()), 1,
  'paid visits are no longer offered');
-select throws_ok($$ select public.record_cook_payout_for_visits(
- 'a2000000-0000-4000-8000-000000000002',100,'Duplicate',null,
- 'a2000000-0000-4000-8000-000000000003',array['a2000000-0000-4000-8000-000000000007','a2000000-0000-4000-8000-000000000008']::uuid[]) $$,
+select throws_ok($$ select public.record_confirmed_cook_payout_for_visits(
+ 'a2000000-0000-4000-8000-000000000002',100,'Duplicate','Bank reference',
+ 'a2000000-0000-4000-8000-000000000003',array['a2000000-0000-4000-8000-000000000007','a2000000-0000-4000-8000-000000000008']::uuid[],true) $$,
  'P0001','One or more visits cannot be included in this payout','mixed paid and unpaid visits fail atomically');
 select is((select count(*)::int from public.cook_payout_visits), 1, 'failed payout creates no extra links');
 select is((select count(*)::int from public.cook_payouts), 2, 'failed payout creates no payout record');

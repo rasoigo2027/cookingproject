@@ -17,6 +17,43 @@ Seeded Pune service-area rows are inactive examples for development. They do not
 
 ## Schema notes
 
+Occurrence-backed recurring bookings use occurrence IDs for assignment and
+revalidation. Booking/date reassignment is retained only for bookings without
+occurrences; existing legacy assignment and exception history is not migrated.
+The existing recurring job checks individual planned and scheduled occurrences
+within its 28-day horizon and reports missing or ineligible cooks to admins.
+Reassignment requires the previously displayed cook ID, rechecks eligibility
+under lock, and records the administrator and reason. Occurrence-backed
+bookings with legacy assignment records require manual review before a parent
+change that would otherwise delete those records.
+
+For matching and workforce reporting, individual occurrence intervals replace
+the parent reservation on a date with occurrences when the booking has no
+legacy visit, booking/date assignment or assignment audit, or open legacy
+revalidation exception. On unrepresented dates, and for recurring searches
+whose full series cannot be established, the parent remains a conservative
+reservation. Mixed or unresolved history is also retained. Planned unassigned
+occurrences count as unassigned workforce demand but do not reserve a
+particular cook. The existing leave, locality, travel, actual-visit and workforce
+reserve checks remain in effect. No historical records are reconciled by this
+rule.
+
+Occurrence history uses the occurrence ID and the existing execution record;
+legacy history remains separate and possible same-day overlaps are flagged,
+not linked. Admin payout review reports incomplete, inconsistent, paid and
+blocked individual visits. Development policy 1.0 records a 70/30 split when
+the assigned cook explicitly accepts an occurrence. A completed or qualifying
+customer-cancelled occurrence can produce an immutable blocked ledger entry,
+but no amount is accrued or payable without verified financial sources.
+Occurrence payouts remain disabled. The legacy percentage is unchanged.
+A confirmed quote alone does not establish a cook payout. Legacy-only payouts
+remain available; ambiguous legacy/occurrence
+overlaps require manual review and cannot be paid or reconciled through the
+legacy path. No correction or automatic historical reconciliation is performed.
+New offline legacy payout records require an administrator's confirmation that
+the transfer completed and a reference; existing payout records are unchanged.
+This confirmation is an admin attestation, not a bank integration.
+
 Admin pages use a server-only service-role client. Explicit `SELECT` grants
 allow it to read customer profiles, addresses, bookings, cook profiles, and
 service areas; these grants do not change anonymous or authenticated access.
@@ -239,6 +276,10 @@ Migrations are the source of truth. Add changes as new timestamped SQL files rat
 Cook earnings use a per-database cutover stored in `cook_earnings_policy`. Visits scheduled to start from that point are included in estimated earnings only when both the start and finish are recorded. Earlier schedule-based estimates remain separate; like the previous calculation, they use current booking schedules and prices rather than immutable payout records. The cutover does not change `cook_payouts`.
 
 Assigned active cooks can record arrival in `booking_visits.arrived_at` for a confirmed, scheduled visit on its India-local date before the visit ends. Arrival is idempotent and does not change booking status or replace start and finish verification.
+
+Occurrence executions use `transition_occurrence_visit` with an occurrence ID and the authenticated customer or assigned cook. Arrival, customer verification, service start, completion, cancellation and exception transitions are serialized with the parent booking and recorded in immutable `booking_occurrence_execution_events`. Admin exception operations use a service-role RPC called only after server-side admin authorization. The customer and cook portals read occurrence progress through `list_portal_occurrence_visits`, which restricts results to the booking owner or assigned active cook. Admin cancellation requires an audited review followed by an audited cancellation. A legacy visit and an occurrence execution cannot be created for the same booking and date; existing ambiguous records require manual review. Historical occurrence rows are not retroactively validated by the new execution checks.
+
+The admin bookings reconciliation summary classifies visits by explicit identity; a same-date legacy/occurrence candidate is ambiguous, not an automatic link or proven duplicate. Legacy visit and verification-code writes are blocked for bookings with any occurrences, and legacy history cannot be deleted for those bookings. A parent cancellation that would remove such history is rejected transactionally for review. Cook schedules suppress legacy parent entries for occurrence-backed bookings and show only independently assigned occurrences; legacy booking schedules remain for bookings without occurrences.
 
 `booking_destinations` stores a customer-confirmed Google Place ID and confirmation time for each booking, not coordinates or route content. Only the customer and the assigned active cook can read it; the cook's access expires after 30 days until the customer reconfirms. Editing the saved address removes its active booking confirmations. This is a place-level destination, not a saved adjusted entrance pin; bookings remain active if a location is missing or expired.
 

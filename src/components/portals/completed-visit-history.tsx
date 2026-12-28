@@ -27,6 +27,28 @@ function formatTimestamp(timestamp: string) {
   }).format(new Date(timestamp));
 }
 
+function formatScheduledTime(time: string) {
+  return new Intl.DateTimeFormat("en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "Asia/Kolkata",
+  }).format(new Date(`2000-01-01T${time}+05:30`));
+}
+
+function visitStatus(status: string | undefined) {
+  const labels: Record<string, string> = {
+    planned: "Planned",
+    scheduled: "Scheduled",
+    arrived: "Cook arrived",
+    verified: "Customer verified",
+    in_progress: "In progress",
+    completed: "Completed",
+    cancelled: "Cancelled",
+    exception: "Needs admin attention",
+  };
+  return status ? (labels[status] ?? "Needs admin attention") : "Completed";
+}
+
 export function CompletedVisitHistory({
   visits,
   heading = "Completed visits",
@@ -66,13 +88,36 @@ export function CompletedVisitHistory({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-primary inline-flex items-center gap-2 text-sm font-bold">
-                      <CircleCheck size={17} aria-hidden="true" />
-                      Completed
+                      {visit.status && visit.status !== "completed" ? (
+                        <Clock3 size={17} aria-hidden="true" />
+                      ) : (
+                        <CircleCheck size={17} aria-hidden="true" />
+                      )}
+                      {visitStatus(visit.status)}
                     </p>
                     <h3 className="mt-2 font-serif text-xl">
                       {formatServiceDate(visit.serviceDate)}
                     </h3>
                   </div>
+                  {visit.bookingId && (
+                    <p className="text-muted-foreground mt-3 break-all text-xs">
+                      Booking {visit.bookingId}
+                      {visit.occurrenceId
+                        ? ` · Individual visit ${visit.occurrenceId}`
+                        : " · Historical legacy visit"}
+                    </p>
+                  )}
+                  {visit.ambiguousHistory && (
+                    <p className="text-warning-foreground bg-sun-soft mt-3 rounded-xl p-3 text-sm">
+                      Another historical record may overlap this visit. Admin review
+                      is required; the records have not been linked.
+                    </p>
+                  )}
+                  {visit.exceptionResolved && (
+                    <p className="text-muted-foreground mt-3 text-sm">
+                      An earlier exception was resolved.
+                    </p>
+                  )}
                   <span className="bg-sage-soft text-primary inline-flex min-h-10 items-center gap-2 rounded-full px-3 py-2 text-sm font-semibold">
                     <ChefHat size={16} aria-hidden="true" />
                     {visit.cookName ?? "Cook details unavailable"}
@@ -97,17 +142,26 @@ export function CompletedVisitHistory({
                   </div>
                 )}
                 <div className="text-muted-foreground mt-4 grid gap-2 text-sm sm:grid-cols-2">
+                  {visit.scheduledStart && visit.scheduledEnd && (
+                    <p className="sm:col-span-2">
+                      Scheduled {formatScheduledTime(visit.scheduledStart)}–{formatScheduledTime(visit.scheduledEnd)}
+                    </p>
+                  )}
                   <p className="inline-flex items-start gap-2">
                     <CalendarDays
                       size={16}
                       aria-hidden="true"
                       className="mt-0.5"
                     />
-                    Started {formatTimestamp(visit.startedAt)}
+                    {visit.startedAt
+                      ? `Started ${formatTimestamp(visit.startedAt)}`
+                      : "Not started"}
                   </p>
                   <p className="inline-flex items-start gap-2">
                     <Clock3 size={16} aria-hidden="true" className="mt-0.5" />
-                    Finished {formatTimestamp(visit.completedAt)}
+                    {visit.completedAt
+                      ? `Finished ${formatTimestamp(visit.completedAt)}`
+                      : "Not completed"}
                   </p>
                 </div>
                 {visit.quotedPrice !== undefined && (

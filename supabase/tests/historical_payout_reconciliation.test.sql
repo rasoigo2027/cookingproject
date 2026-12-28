@@ -33,10 +33,10 @@ select lives_ok($$ select public.reconcile_historical_visit('b2000000-0000-4000-
 select is((select count(*)::int from public.unpaid_cook_payout_visits() where booking_id='b2000000-0000-4000-8000-000000000005'),1,'only verified unpaid visit is offered');
 select throws_ok($$ select public.reconcile_historical_visit('b2000000-0000-4000-8000-000000000007','verified_unpaid','Other review 123',true,'b2000000-0000-4000-8000-000000000003') $$,
  'P0001','Visit has already been paid or reconciled','paid decision cannot be reversed into an unpaid visit');
-select throws_ok($$ select public.record_cook_payout_for_visits('b2000000-0000-4000-8000-000000000002',100,'Paid before',null,'b2000000-0000-4000-8000-000000000003',array['b2000000-0000-4000-8000-000000000007']::uuid[]) $$,
+select throws_ok($$ select public.record_confirmed_cook_payout_for_visits('b2000000-0000-4000-8000-000000000002',100,'Paid before','Bank reference','b2000000-0000-4000-8000-000000000003',array['b2000000-0000-4000-8000-000000000007']::uuid[],true) $$,
  'P0001','One or more visits cannot be included in this payout','verified paid visit cannot be paid again');
-select lives_ok($$ select public.record_cook_payout_for_visits('b2000000-0000-4000-8000-000000000002',100,'New payout',null,'b2000000-0000-4000-8000-000000000003',array['b2000000-0000-4000-8000-000000000006']::uuid[]) $$,'verified unpaid visit can be paid');
-select throws_ok($$ select public.record_cook_payout_for_visits('b2000000-0000-4000-8000-000000000002',100,'Duplicate',null,'b2000000-0000-4000-8000-000000000003',array['b2000000-0000-4000-8000-000000000006']::uuid[]) $$,
+select lives_ok($$ select public.record_confirmed_cook_payout_for_visits('b2000000-0000-4000-8000-000000000002',100,'New payout','Bank reference','b2000000-0000-4000-8000-000000000003',array['b2000000-0000-4000-8000-000000000006']::uuid[],true) $$,'verified unpaid visit can be paid');
+select throws_ok($$ select public.record_confirmed_cook_payout_for_visits('b2000000-0000-4000-8000-000000000002',100,'Duplicate','Bank reference','b2000000-0000-4000-8000-000000000003',array['b2000000-0000-4000-8000-000000000006']::uuid[],true) $$,
  'P0001','One or more visits cannot be included in this payout','new payout cannot be duplicated');
 select is((select amount from public.cook_payouts where id='b2000000-0000-4000-8000-000000000008'),100::numeric,'historical payout is unchanged');
 select is((select count(*)::int from public.historical_visit_reconciliations where reviewed_by='b2000000-0000-4000-8000-000000000003' and reviewed_at is not null),2,'review decisions are audited');

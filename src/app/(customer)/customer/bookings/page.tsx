@@ -23,6 +23,8 @@ import { requireCustomerSession } from "@/lib/supabase/customer-session";
 import { bookingMenuItemsSnapshotSchema } from "@/lib/validation/customer-booking";
 import { CompletedVisitHistory } from "@/components/portals/completed-visit-history";
 import { BookingPlaceConfirmation } from "@/components/portals/booking-place-confirmation";
+import { listPortalOccurrenceVisits } from "@/lib/database/portal-occurrence-visits";
+import { OccurrenceExecutionControls } from "@/components/portals/occurrence-execution-controls";
 
 const weekdayNames = [
   "",
@@ -86,6 +88,36 @@ export default async function CustomerBookingsPage({
   );
   const now = new Date();
   const allBookings = bookingsResult.data ?? [];
+  const occurrenceVisitsResult = await listPortalOccurrenceVisits(supabase);
+  if (occurrenceVisitsResult.error)
+    throw new Error("Unable to load individual visits.", {
+      cause: occurrenceVisitsResult.error,
+    });
+  const ownBookingIds = new Set(allBookings.map((booking) => booking.id));
+  const occurrenceVisits = (occurrenceVisitsResult.data ?? []).filter((visit) =>
+    ownBookingIds.has(visit.booking_id),
+  );
+  const occurrenceBookingIds = new Set(
+    occurrenceVisits.map((visit) => visit.booking_id),
+  );
+  const visibleOccurrenceVisits = occurrenceVisits.filter((visit) => {
+    const booking = allBookings.find((item) => item.id === visit.booking_id);
+    if (view === "subscriptions")
+      return (
+        booking?.schedule_type === "recurring" &&
+        visit.occurrence_status !== "completed" &&
+        visit.occurrence_status !== "cancelled"
+      );
+    if (view === "history")
+      return (
+        visit.occurrence_status === "completed" ||
+        visit.occurrence_status === "cancelled"
+      );
+    return (
+      visit.occurrence_status !== "completed" &&
+      visit.occurrence_status !== "cancelled"
+    );
+  });
   const occurrenceSummaries = allBookings.length
     ? await listCustomerOccurrenceSummaries(
         supabase,
@@ -228,6 +260,7 @@ export default async function CustomerBookingsPage({
     return (
       view !== "history" &&
       booking &&
+      !occurrenceBookingIds.has(visit.booking_id) &&
       (view !== "subscriptions" || booking.schedule_type === "recurring")
     );
   });
@@ -244,6 +277,14 @@ export default async function CustomerBookingsPage({
   if (view !== "history") {
     const visitCodeResults = await Promise.all(
       bookings.map(async (booking) => {
+        if (occurrenceBookingIds.has(booking.id)) {
+          return {
+            bookingId: booking.id,
+            codes: null,
+            error: false,
+            tooEarly: false,
+          };
+        }
         const nextVisit = getNextCookVisit(booking, now);
         if (!nextVisit) {
           return {
@@ -330,6 +371,70 @@ export default async function CustomerBookingsPage({
           </Link>
         ))}
       </nav>
+      {startedVisits.some((visit) =>
+        occurrenceBookingIds.has(visit.booking_id),
+      ) && (
+        <p
+          role="status"
+          className="border-border bg-sun-soft/30 mt-6 rounded-xl border p-4 text-sm"
+        >
+          An earlier booking-based visit needs review. Its verification codes
+          are read-only; contact support for help.
+        </p>
+      )}
+
+      {visibleOccurrenceVisits.length > 0 && (
+        <section className="mt-8" aria-labelledby="individual-visits">
+          <h2 id="individual-visits" className="font-serif text-2xl">
+            Individual visits
+          </h2>
+          <ul className="mt-4 grid gap-4 md:grid-cols-2">
+            {visibleOccurrenceVisits.map((visit) => (
+              <li
+                key={visit.occurrence_id}
+                className="border-border bg-background rounded-2xl border p-5"
+              >
+                <p className="font-semibold">
+                  {new Intl.DateTimeFormat("en-IN", {
+                    dateStyle: "long",
+                    timeZone: "Asia/Kolkata",
+                  }).format(new Date(`${visit.service_date}T00:00:00+05:30`))}
+                </p>
+                <p className="text-muted-foreground mt-1 text-sm">
+                  {visit.start_time.slice(0, 5)}–{visit.end_time.slice(0, 5)}{" "}
+                  IST · {visit.duration_minutes} minutes
+                </p>
+                <p className="mt-2 text-sm">
+                  Cook: {visit.cook_name ?? "Not assigned"}
+                </p>
+                {visit.arrived_at && (
+                  <p className="text-muted-foreground mt-1 text-sm">
+                    Arrival recorded{" "}
+                    {new Intl.DateTimeFormat("en-IN", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                      timeZone: "Asia/Kolkata",
+                    }).format(new Date(visit.arrived_at))}
+                  </p>
+                )}
+                <OccurrenceExecutionControls
+                  role="customer"
+                  occurrenceId={visit.occurrence_id}
+                  occurrenceStatus={visit.occurrence_status}
+                  executionStatus={visit.execution_status}
+                  needsReview={
+                    visit.visit_id !== null && visit.execution_status === null
+                  }
+                  canVerify={
+                    visit.assigned_cook_id !== null &&
+                    visit.assigned_cook_id !== userId
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {view === "history" && completedHistory.length > 0 && (
         <CompletedVisitHistory
@@ -402,6 +507,7 @@ export default async function CustomerBookingsPage({
       )}
 
       {bookings.length === 0 &&
+      visibleOccurrenceVisits.length === 0 &&
       !(view === "history" && completedHistory.length > 0) &&
       startedVisitCodes.length === 0 ? (
         <div className="border-border bg-background mt-8 rounded-2xl border border-dashed p-6">
@@ -527,6 +633,7 @@ export default async function CustomerBookingsPage({
                         </p>
                       )}
                       {view !== "history" &&
+                        !occurrenceBookingIds.has(booking.id) &&
                         !(
                           nextVisit &&
                           startedVisitKeys.has(

@@ -33,6 +33,23 @@ describe("cook payout history", () => {
     };
     const order = vi.fn().mockResolvedValue({ data: [payout], error: null });
     const supabase = {
+      rpc: vi.fn((name: string) => {
+        if (name === "cook_occurrence_backed_bookings") {
+          return Promise.resolve({ data: [], error: null });
+        }
+        if (name === "my_occurrence_earnings_review") {
+          return {
+            eq: () => ({
+              order: () => ({
+                order: () => ({
+                  range: () => Promise.resolve({ data: [], count: 0, error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        throw new Error(`Unexpected RPC: ${name}`);
+      }),
       from: vi.fn((table: string) => {
         if (table === "customer_bookings") {
           return {

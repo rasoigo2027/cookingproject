@@ -4,6 +4,53 @@ import type { AdminBookingFilters } from "@/lib/admin-booking-filters";
 
 type AdminBookingClient = SupabaseClient<Database>;
 
+export type AdminExecutionEvent =
+  Database["public"]["Tables"]["booking_occurrence_execution_events"]["Row"];
+export type AdminAssignmentEvent =
+  Database["public"]["Tables"]["booking_occurrence_assignment_events"]["Row"];
+
+export async function listAdminOccurrenceHistory(
+  admin: AdminBookingClient,
+  occurrenceIds: string[],
+) {
+  const execution: AdminExecutionEvent[] = [];
+  const assignment: AdminAssignmentEvent[] = [];
+  for (let offset = 0; offset < occurrenceIds.length; offset += 500) {
+    const ids = occurrenceIds.slice(offset, offset + 500);
+    for (let from = 0; ; from += 500) {
+      const [executionResult, assignmentResult] = await Promise.all([
+        admin
+          .from("booking_occurrence_execution_events")
+          .select("*")
+          .in("occurrence_id", ids)
+          .order("id")
+          .range(from, from + 499),
+        admin
+          .from("booking_occurrence_assignment_events")
+          .select("*")
+          .in("occurrence_id", ids)
+          .order("id")
+          .range(from, from + 499),
+      ]);
+      if (executionResult.error || assignmentResult.error)
+        return {
+          data: null,
+          error: executionResult.error ?? assignmentResult.error,
+        };
+      if (!executionResult.data || !assignmentResult.data)
+        throw new Error("Occurrence history response is missing.");
+      execution.push(...executionResult.data);
+      assignment.push(...assignmentResult.data);
+      if (
+        executionResult.data.length < 500 &&
+        assignmentResult.data.length < 500
+      )
+        break;
+    }
+  }
+  return { data: { execution, assignment }, error: null };
+}
+
 export type AdminOccurrence = Pick<
   Database["public"]["Tables"]["booking_occurrences"]["Row"],
   | "id"
@@ -15,6 +62,41 @@ export type AdminOccurrence = Pick<
   | "status"
   | "assigned_cook_id"
 >;
+
+export type AdminOccurrenceExecution = Pick<
+  Database["public"]["Tables"]["booking_visits"]["Row"],
+  | "occurrence_id"
+  | "execution_status"
+  | "arrived_at"
+  | "verified_at"
+  | "started_at"
+  | "completed_at"
+>;
+
+export async function listAdminOccurrenceExecutions(
+  admin: AdminBookingClient,
+  occurrenceIds: string[],
+) {
+  const executions: AdminOccurrenceExecution[] = [];
+  for (let offset = 0; offset < occurrenceIds.length; offset += 500) {
+    const ids = occurrenceIds.slice(offset, offset + 500);
+    for (let from = 0; ; from += 500) {
+      const result = await admin
+        .from("booking_visits")
+        .select(
+          "occurrence_id, execution_status, arrived_at, verified_at, started_at, completed_at",
+        )
+        .in("occurrence_id", ids)
+        .order("id")
+        .range(from, from + 499);
+      if (result.error) return { data: null, error: result.error };
+      if (!result.data) throw new Error("Visit execution response is missing.");
+      executions.push(...result.data);
+      if (result.data.length < 500) break;
+    }
+  }
+  return { data: executions, error: null, loadedAt: Date.now() };
+}
 
 export async function listAdminOccurrences(
   admin: AdminBookingClient,

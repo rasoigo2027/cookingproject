@@ -35,6 +35,9 @@ export type WorkforceLeave = Pick<
   "cook_id" | "leave_date" | "start_time" | "end_time" | "status"
 >;
 
+export type WorkforceOccurrence =
+  Database["public"]["Functions"]["admin_workforce_occurrences"]["Returns"][number];
+
 export function applyWorkforceAssignments(
   date: string,
   bookings: readonly (WorkforceBooking & { id: string })[],
@@ -58,7 +61,7 @@ export function applyWorkforceAssignments(
   }));
 }
 
-type Interval = { start: number; end: number };
+type Interval = { start: number; end: number; occurrenceId?: string };
 
 function timestamp(date: string, time: string) {
   const value = Date.parse(
@@ -71,6 +74,61 @@ function timestamp(date: string, time: string) {
 
 function overlap(left: Interval, right: Interval) {
   return left.start < right.end && right.start < left.end;
+}
+
+function occurrenceInterval(occurrence: WorkforceOccurrence): Interval {
+  const start = Date.parse(occurrence.interval_start);
+  const end = Date.parse(occurrence.interval_end);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+    throw new Error("Invalid individual visit interval.");
+  }
+  return { start, end, occurrenceId: occurrence.id };
+}
+
+export function summarizeOccurrenceDemand(
+  occurrences: readonly WorkforceOccurrence[],
+  date: string,
+  hour: number,
+  areaId: string | null,
+) {
+  const start = timestamp(date, `${String(hour).padStart(2, "0")}:00`);
+  const slot = { start, end: start + 60 * 60 * 1000 };
+  const assigned: Interval[] = [];
+  let unassignedPlanned = 0;
+  for (const occurrence of occurrences) {
+    if (occurrence.status === "cancelled") continue;
+    if (areaId !== null && occurrence.service_area_id !== areaId) continue;
+    const interval = occurrenceInterval(occurrence);
+    if (!overlap(interval, slot)) continue;
+    if (
+      occurrence.interval_source !== "actual" &&
+      occurrence.status === "planned" &&
+      occurrence.assigned_cook_id === null
+    ) {
+      unassignedPlanned += 1;
+    } else if (
+      (occurrence.status === "scheduled" ||
+        occurrence.status === "completed" ||
+        occurrence.interval_source === "actual") &&
+      occurrence.assigned_cook_id !== null
+    ) {
+      assigned.push(interval);
+    }
+  }
+  const events = assigned.flatMap((interval) => [
+    { at: Math.max(interval.start, slot.start), change: 1 },
+    { at: Math.min(interval.end, slot.end), change: -1 },
+  ]);
+  events.sort(
+    (left, right) => left.at - right.at || left.change - right.change,
+  );
+  let concurrent = 0;
+  let peak = 0;
+  for (const event of events) {
+    concurrent += event.change;
+    peak = Math.max(peak, concurrent);
+  }
+  return { assigned: assigned.length, unassignedPlanned, peak };
 }
 
 function coveredMilliseconds(intervals: Interval[]) {
@@ -95,6 +153,7 @@ export function calculateWorkforceDay(
   coverage: ReadonlyMap<string, readonly string[]>,
   areaId: string | null,
   leave: readonly WorkforceLeave[],
+  occurrences: readonly WorkforceOccurrence[] = [],
 ) {
   const midnight = new Date(`${date}T00:00:00+05:30`);
   if (!Number.isFinite(midnight.getTime()))
@@ -127,6 +186,20 @@ export function calculateWorkforceDay(
     visitsByCook.set(booking.cook_id, visits);
   }
 
+  for (const occurrence of occurrences) {
+    if (
+      occurrence.status === "cancelled" ||
+      (occurrence.status !== "scheduled" &&
+        occurrence.status !== "completed" &&
+        occurrence.interval_source !== "actual") ||
+      occurrence.assigned_cook_id === null
+    )
+      continue;
+    const visits = visitsByCook.get(occurrence.assigned_cook_id) ?? [];
+    visits.push(occurrenceInterval(occurrence));
+    visitsByCook.set(occurrence.assigned_cook_id, visits);
+  }
+
   return cooks
     .filter(
       (cook) =>
@@ -153,6 +226,14 @@ export function calculateWorkforceDay(
             ]
           : [];
       const visits = visitsByCook.get(cook.id) ?? [];
+      const occurrenceOverlap = visits.some((visit, index) =>
+        visits.some(
+          (other, otherIndex) =>
+            otherIndex > index &&
+            (visit.occurrenceId || other.occurrenceId) &&
+            overlap(visit, other),
+        ),
+      );
       const leaveIntervals = leaveByCook.get(cook.id) ?? [];
       const shiftTime = coveredMilliseconds(shifts);
       const assignedInShift = coveredMilliseconds(
@@ -171,6 +252,7 @@ export function calculateWorkforceDay(
         workingDay,
         shifts,
         visits,
+        occurrenceOverlap,
         leave: leaveIntervals,
         utilization:
           shiftTime > 0
@@ -226,5 +308,27 @@ export function workforceHour(
     concurrent += event.change;
     peakConcurrent = Math.max(peakConcurrent, concurrent);
   }
-  return { assigned, available, onLeave, leaveImpact, peakConcurrent };
+  const occurrenceEvents = workforce.flatMap((entry) =>
+    entry.visits
+      .filter((visit) => visit.occurrenceId && overlap(visit, slot))
+      .flatMap((visit) => [
+        { at: Math.max(visit.start, slot.start), change: 1 },
+        { at: Math.min(visit.end, slot.end), change: -1 },
+      ]),
+  );
+  occurrenceEvents.sort((a, b) => a.at - b.at || a.change - b.change);
+  let occurrenceConcurrent = 0;
+  let occurrencePeak = 0;
+  for (const event of occurrenceEvents) {
+    occurrenceConcurrent += event.change;
+    occurrencePeak = Math.max(occurrencePeak, occurrenceConcurrent);
+  }
+  return {
+    assigned,
+    available,
+    onLeave,
+    leaveImpact,
+    peakConcurrent,
+    occurrencePeak,
+  };
 }

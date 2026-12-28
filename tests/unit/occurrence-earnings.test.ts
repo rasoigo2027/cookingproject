@@ -59,8 +59,41 @@ const visits = [
   },
 ];
 
-function setup(userId: "original" | "replacement") {
+function setup(userId: "original" | "replacement", occurrenceBacked = false) {
   const supabase = {
+    rpc: vi.fn((name: string) => {
+      if (name === "cook_occurrence_backed_bookings") {
+        return Promise.resolve({
+          data: occurrenceBacked ? [{ booking_id: booking.id }] : [],
+          error: null,
+        });
+      }
+      if (name === "my_occurrence_earnings_review") {
+        return {
+          eq: () => ({
+            order: () => ({
+              order: () => ({
+                range: () => Promise.resolve({
+                  data: occurrenceBacked
+                    ? [{
+                        occurrence_id: "visit-1",
+                        booking_id: booking.id,
+                        service_date: "2020-01-06",
+                        execution_status: "completed",
+                        review_state: "blocked_compensation_policy",
+                        payout_id: null,
+                      }]
+                    : [],
+                  count: occurrenceBacked ? 1 : 0,
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      throw new Error(`Unexpected RPC: ${name}`);
+    }),
     from: vi.fn((table: string) => {
       if (table === "customer_bookings") {
         return {
@@ -146,4 +179,12 @@ describe("reassigned occurrence earnings", () => {
       expect(html).not.toContain("₹1,300");
     },
   );
+
+  it("shows a completed individual visit as blocked without inventing earnings", async () => {
+    setup("original", true);
+    const html = renderToStaticMarkup(await CookEarnings());
+    expect(html).toContain("Individual visit visit-1");
+    expect(html).toContain("Awaiting financial source review");
+    expect(html).not.toContain("₹650");
+  });
 });

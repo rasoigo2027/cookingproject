@@ -44,8 +44,21 @@ const visits = [
   },
 ];
 
-function client(userId: "original" | "replacement") {
+function client(
+  userId: "original" | "replacement",
+  occurrences: object[] = [],
+  backedBookingIds: string[] = [],
+) {
   return {
+    rpc: (name: string) => ({
+      range: async () => ({
+        data:
+          name === "cook_occurrence_backed_bookings"
+            ? backedBookingIds.map((booking_id) => ({ booking_id }))
+            : occurrences,
+        error: null,
+      }),
+    }),
     from(table: string) {
       if (table === "customer_bookings") {
         return {
@@ -109,6 +122,76 @@ describe("occurrence schedule", () => {
     expect(result.data?.[0].service_date).toBe("2030-01-07");
     expect(result.data?.[0].visits.map((visit) => visit.service_date)).toEqual([
       "2030-01-07",
+    ]);
+  });
+
+  it("keeps independently scheduled same-day occurrences distinct", async () => {
+    const occurrence = {
+      booking_id: booking.id,
+      service_date: "2030-01-08",
+      start_time: "09:00",
+      end_time: "10:00",
+      party_size: 2,
+      selected_items: [],
+      booking_created_at: booking.created_at,
+      address_id: booking.address_id,
+      address: null,
+      destination: null,
+    };
+    const result = await listCookSchedule(
+      client("replacement", [
+        { ...occurrence, occurrence_id: "occurrence-1" },
+        {
+          ...occurrence,
+          occurrence_id: "occurrence-2",
+          start_time: "11:00",
+          end_time: "12:30",
+        },
+      ]),
+      "replacement",
+    );
+    const individual = result.data?.filter((entry) => entry.occurrence_id);
+    expect(
+      individual?.map((entry) => [
+        entry.occurrence_id,
+        entry.start_time,
+        entry.end_time,
+      ]),
+    ).toEqual([
+      ["occurrence-1", "09:00", "10:00"],
+      ["occurrence-2", "11:00", "12:30"],
+    ]);
+    expect(individual?.every((entry) => entry.visits.length === 0)).toBe(true);
+  });
+
+  it("does not display a parent booking when occurrences belong to another cook", async () => {
+    const result = await listCookSchedule(
+      client("original", [], [booking.id]),
+      "original",
+    );
+    expect(result.data).toEqual([]);
+  });
+
+  it("shows assigned occurrences but not the legacy parent for an occurrence-backed booking", async () => {
+    const occurrence = {
+      occurrence_id: "occurrence-1",
+      booking_id: booking.id,
+      service_date: "2030-01-08",
+      start_time: "09:00",
+      end_time: "10:00",
+      party_size: 2,
+      selected_items: [],
+      booking_created_at: booking.created_at,
+      address_id: booking.address_id,
+      address: null,
+      destination: null,
+    };
+    const result = await listCookSchedule(
+      client("original", [occurrence], [booking.id]),
+      "original",
+    );
+    expect(result.data?.map((row) => row.occurrence_id)).toEqual([
+      "occurrence-1",
     ]);
   });
 });

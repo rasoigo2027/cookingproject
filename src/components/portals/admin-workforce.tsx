@@ -10,7 +10,11 @@ import {
 } from "@/lib/database/workforce";
 import { getIndiaDateKey } from "@/lib/cook-schedule";
 import { formatTimeInIndia } from "@/lib/format-time";
-import { calculateWorkforceDay, workforceHour } from "@/lib/workforce";
+import {
+  calculateWorkforceDay,
+  summarizeOccurrenceDemand,
+  workforceHour,
+} from "@/lib/workforce";
 import { calculateHiringRecommendation } from "@/lib/workforce-planning";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
@@ -60,11 +64,21 @@ export async function AdminWorkforce({
     return <InvalidFilters />;
   }
 
-  const [{ cooks, bookings, areas, coverage, leave }, planningSettings] =
-    await Promise.all([
-      loadWorkforceData(admin, date),
-      loadWorkforcePlanningSettings(admin),
-    ]);
+  const [
+    {
+      cooks,
+      bookings,
+      areas,
+      coverage,
+      leave,
+      occurrences,
+      occurrenceConflicts,
+    },
+    planningSettings,
+  ] = await Promise.all([
+    loadWorkforceData(admin, date),
+    loadWorkforcePlanningSettings(admin),
+  ]);
   const mealId = first(params.meal) ?? "breakfast_lunch";
   const selectedMeal = planningSettings.windows.find(
     (window) => window.id === mealId,
@@ -92,8 +106,29 @@ export async function AdminWorkforce({
     coverageByCook,
     areaId,
     leave,
+    occurrences,
   );
   const selected = workforceHour(workforce, date, hour);
+  const occurrenceDemand = summarizeOccurrenceDemand(
+    occurrences,
+    date,
+    hour,
+    areaId,
+  );
+  const occurrenceRequirement = calculateHiringRecommendation(
+    occurrenceDemand.peak,
+    0,
+    20,
+  );
+  const conflicts = occurrenceConflicts.filter(
+    (conflict) =>
+      areaId === null ||
+      conflict.first_area_id === areaId ||
+      conflict.second_area_id === areaId,
+  );
+  const unknownOccurrenceLocalities = occurrences.filter(
+    (occurrence) => occurrence.service_area_id === null,
+  ).length;
   const unconfiguredCount = cooks.filter(
     (cook) =>
       cook.is_active &&
@@ -124,6 +159,12 @@ export async function AdminWorkforce({
   );
   const period = (startHour: number) =>
     `${formatTimeInIndia(`${String(startHour).padStart(2, "0")}:00`).replace(" IST", "")}–${formatTimeInIndia(`${String(startHour + 1).padStart(2, "0")}:00`)}`;
+  const visitTime = (value: string) =>
+    new Intl.DateTimeFormat("en-IN", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Asia/Kolkata",
+    }).format(new Date(value));
 
   return (
     <PortalShell kind="admin" section="workforce">
@@ -196,8 +237,12 @@ export async function AdminWorkforce({
           during that hour. PIN booking readiness, document verification, travel
           and buffers are not checked here. Current saved windows are used even
           for past dates. Customer bookings also require matching locality and
-          PIN coverage. The peak count covers existing bookings only;
-          occurrence-based reservations are not yet supported.
+          PIN coverage. Legacy schedules and individual visits are both shown
+          conservatively and may represent the same reservation. Check overlaps
+          with support. Individual-visit demand uses the visit address locality;
+          cook availability uses each cook&apos;s coverage. Completed visits use
+          verified start and finish times where available, otherwise scheduled
+          times.
         </p>
         <p className="mt-1">
           {unconfiguredCount} active{" "}
@@ -215,6 +260,13 @@ export async function AdminWorkforce({
         >
           No active localities are configured. Cooks cannot select localities
           until they are added.
+        </p>
+      )}
+      {unknownOccurrenceLocalities > 0 && (
+        <p role="status" className="bg-sun-soft mt-4 rounded-xl p-4 text-sm">
+          {unknownOccurrenceLocalities} individual visits have no saved
+          locality. They are included in all localities, but not a specific
+          locality.
         </p>
       )}
 
@@ -302,7 +354,25 @@ export async function AdminWorkforce({
           ["Inactive cooks", workforce.length - activeCount],
           ["Free for the full hour", selected.available.length],
           ["Booked during the hour", selected.assigned.length],
-          ["Peak simultaneous visits", selected.peakConcurrent],
+          [
+            "Assigned individual visits during the hour",
+            occurrenceDemand.assigned,
+          ],
+          ["Individual-visit peak", occurrenceDemand.peak],
+          [
+            "Cooks required for individual-visit peak (20% reserve)",
+            occurrenceRequirement.status === "AVAILABLE"
+              ? occurrenceRequirement.required
+              : "Unavailable",
+          ],
+          [
+            "Potential overlapping schedules",
+            workforce.filter((entry) => entry.occurrenceOverlap).length,
+          ],
+          [
+            "Unassigned planned visits during the hour (not confirmed)",
+            occurrenceDemand.unassignedPlanned,
+          ],
           ["Active cooks on approved leave", selected.onLeave.length],
           [
             "Otherwise-free cooks unavailable due to leave",
@@ -316,6 +386,54 @@ export async function AdminWorkforce({
             <p className="mt-2 font-serif text-3xl tabular-nums">{value}</p>
           </div>
         ))}
+      </section>
+
+      <section
+        className="rg-card mt-6 p-5"
+        aria-labelledby="occurrence-conflicts"
+      >
+        <h2 id="occurrence-conflicts" className="font-serif text-2xl">
+          Individual visit conflicts
+        </h2>
+        <p className="text-muted-foreground mt-2 text-sm">
+          Travel checks use the saved directional route and required buffer.
+          Missing travel times are treated as unsafe. Legacy schedules are not
+          included here.
+        </p>
+        {conflicts.length === 0 ? (
+          <p className="text-muted-foreground mt-3 text-sm">
+            No individual visit conflicts found for this view.
+          </p>
+        ) : (
+          <ul className="mt-4 space-y-3">
+            {conflicts.map((conflict) => (
+              <li
+                key={`${conflict.conflict_type}-${conflict.first_occurrence_id}-${conflict.second_occurrence_id}`}
+                className="border-border rounded-xl border p-4 text-sm"
+              >
+                <p className="font-semibold">
+                  {cooks.find((cook) => cook.id === conflict.cook_id)
+                    ?.display_name ?? "Unknown cook"}
+                  {" · "}
+                  {conflict.conflict_type === "overlap"
+                    ? "Time overlap"
+                    : "Travel conflict"}
+                </p>
+                <p className="mt-1">{conflict.reason}.</p>
+                <p className="text-muted-foreground mt-2 break-all">
+                  Visit {conflict.first_occurrence_id}:{" "}
+                  {visitTime(conflict.first_start)}–
+                  {visitTime(conflict.first_end)} ({conflict.first_source})
+                </p>
+                <p className="text-muted-foreground mt-1 break-all">
+                  Visit {conflict.second_occurrence_id}:{" "}
+                  {visitTime(conflict.second_start)}–
+                  {visitTime(conflict.second_end)} ({conflict.second_source})
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="mt-8" aria-labelledby="hourly-workforce">
@@ -401,6 +519,12 @@ export async function AdminWorkforce({
                           ? " · Inactive profile"
                           : ""}
                       </p>
+                      {entry.occurrenceOverlap && (
+                        <p className="mt-1 text-sm font-semibold">
+                          Potential overlapping reservations; check for a
+                          duplicate legacy schedule.
+                        </p>
+                      )}
                     </div>
                     <p className="text-sm">
                       {entry.utilization === null

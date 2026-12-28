@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   finishCode: vi.fn(),
   ensure: vi.fn(),
   destinations: vi.fn(),
+  occurrenceVisits: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/customer-session", () => ({
@@ -36,6 +37,9 @@ vi.mock("@/lib/database/booking-visits", () => ({
 vi.mock("@/lib/database/booking-destinations", () => ({
   listBookingDestinations: mocks.destinations,
 }));
+vi.mock("@/lib/database/portal-occurrence-visits", () => ({
+  listPortalOccurrenceVisits: mocks.occurrenceVisits,
+}));
 vi.mock("@/components/portals/portal-shell", async () => {
   const { createElement } = await import("react");
   return {
@@ -48,6 +52,12 @@ vi.mock("@/components/portals/customer-booking-controls", () => ({
 }));
 vi.mock("@/components/portals/completed-visit-history", () => ({
   CompletedVisitHistory: () => null,
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/app/actions/occurrence-execution", () => ({
+  transitionAdminOccurrence: vi.fn(),
+  transitionCookOccurrence: vi.fn(),
+  transitionCustomerOccurrence: vi.fn(),
 }));
 
 import CustomerBookingsPage from "@/app/(customer)/customer/bookings/page";
@@ -102,6 +112,7 @@ beforeEach(() => {
   });
   mocks.addresses.mockResolvedValue({ data: [], error: null });
   mocks.destinations.mockResolvedValue({ data: [], error: null });
+  mocks.occurrenceVisits.mockResolvedValue({ data: [], error: null });
   mocks.started.mockResolvedValue({ data: [visit], error: null });
   mocks.completed.mockResolvedValue({ data: [], error: null });
   mocks.finishCode.mockResolvedValue({ data: "345678", error: null });
@@ -117,6 +128,78 @@ async function pageHtml(view?: string) {
 }
 
 describe("customer started visits", () => {
+  it("keeps an existing legacy execution read-only when the booking has occurrences", async () => {
+    mocks.occurrenceVisits.mockResolvedValue({
+      data: [
+        {
+          occurrence_id: "one",
+          booking_id: "booking",
+          service_date: "2030-01-03",
+          start_time: "09:00",
+          end_time: "10:00",
+          duration_minutes: 60,
+          occurrence_status: "scheduled",
+          assigned_cook_id: "cook",
+          cook_name: "Test Cook",
+          execution_status: null,
+          arrived_at: null,
+          visit_id: null,
+        },
+      ],
+      error: null,
+    });
+    const html = await pageHtml();
+    expect(html).toContain("verification codes are read-only");
+    expect(html).not.toContain("345678");
+    expect(mocks.finishCode).not.toHaveBeenCalled();
+  });
+
+  it("shows only the customer's individual visits without preparing legacy codes", async () => {
+    mocks.started.mockResolvedValue({ data: [], error: null });
+    mocks.bookings.mockResolvedValue({
+      data: [{ ...booking, service_date: "2030-01-03" }],
+      error: null,
+    });
+    mocks.occurrenceVisits.mockResolvedValue({
+      data: [
+        {
+          occurrence_id: "one",
+          booking_id: "booking",
+          service_date: "2030-01-03",
+          start_time: "09:00",
+          end_time: "10:00",
+          duration_minutes: 60,
+          occurrence_status: "scheduled",
+          assigned_cook_id: "cook",
+          cook_name: "Test Cook",
+          execution_status: "arrived",
+          arrived_at: "2030-01-03T03:30:00Z",
+          visit_id: "visit",
+        },
+        {
+          occurrence_id: "other",
+          booking_id: "other-booking",
+          service_date: "2030-01-03",
+          start_time: "11:00",
+          end_time: "12:00",
+          duration_minutes: 60,
+          occurrence_status: "scheduled",
+          assigned_cook_id: "cook",
+          cook_name: "Other Cook",
+          execution_status: null,
+          arrived_at: null,
+          visit_id: null,
+        },
+      ],
+      error: null,
+    });
+    const html = await pageHtml();
+    expect(html).toContain("Verify cook arrival");
+    expect(html).not.toContain("Other Cook");
+    expect(html).not.toContain("Visit codes");
+    expect(mocks.ensure).not.toHaveBeenCalled();
+  });
+
   it("shows a late finish code in active bookings, not as past history", async () => {
     const active = await pageHtml();
     expect(active).toContain("Visits in progress");

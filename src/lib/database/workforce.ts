@@ -5,6 +5,7 @@ import {
   type WorkforceBooking,
   type WorkforceCook,
   type WorkforceLeave,
+  type WorkforceOccurrence,
 } from "@/lib/workforce";
 import {
   mealWindows,
@@ -39,92 +40,134 @@ export async function loadWorkforceData(
   admin: SupabaseClient<Database>,
   date: string,
 ) {
-  const [cooks, bookings, assignments, areas, coverage, leave] =
-    await Promise.all([
-      loadPages<WorkforceCook & { primary_service_area_id: string | null }>(
-        (from, to) =>
-          admin
-            .from("cook_profiles")
-            .select(
-              "id, display_name, is_active, service_postal_codes, available_weekdays, available_from, available_to, evening_available_from, evening_available_to, primary_service_area_id",
-            )
-            .order("id")
-            .range(from, to),
-        "cook availability",
-      ),
-      loadPages<WorkforceBooking & { id: string }>(
-        (from, to) =>
-          admin
-            .from("customer_bookings")
-            .select(
-              "id, cook_id, schedule_type, recurrence_frequency, service_date, subscription_start_date, weekdays, start_time, end_time",
-            )
-            .eq("status", "confirmed")
-            .or(
-              `schedule_type.eq.recurring,and(schedule_type.eq.one_time,service_date.eq.${date})`,
-            )
-            .order("id")
-            .range(from, to),
-        "confirmed bookings",
-      ),
-      loadPages<
-        Pick<
-          Database["public"]["Tables"]["booking_occurrence_assignments"]["Row"],
-          "booking_id" | "service_date" | "assigned_cook_id"
-        >
-      >(
-        (from, to) =>
-          admin
-            .from("booking_occurrence_assignments")
-            .select("booking_id, service_date, assigned_cook_id")
-            .eq("service_date", date)
-            .order("booking_id")
-            .range(from, to),
-        "occurrence assignments",
-      ),
-      loadPages<
-        Pick<
-          Database["public"]["Tables"]["service_areas"]["Row"],
-          "id" | "name" | "city" | "postal_codes"
-        >
-      >(
-        (from, to) =>
-          admin
-            .from("service_areas")
-            .select("id, name, city, postal_codes")
-            .eq("is_active", true)
-            .order("id")
-            .range(from, to),
-        "service areas",
-      ),
-      loadPages<Database["public"]["Tables"]["cook_service_areas"]["Row"]>(
-        (from, to) =>
-          admin
-            .from("cook_service_areas")
-            .select("cook_id, service_area_id")
-            .order("cook_id")
-            .order("service_area_id")
-            .range(from, to),
-        "cook service areas",
-      ),
-      loadPages<WorkforceLeave>(
-        (from, to) =>
-          admin
-            .from("cook_leave_requests")
-            .select("cook_id, leave_date, start_time, end_time, status")
-            .eq("leave_date", date)
-            .eq("status", "approved")
-            .order("id")
-            .range(from, to),
-        "approved leave",
-      ),
-    ]);
-  return {
+  const [
     cooks,
-    bookings: applyWorkforceAssignments(date, bookings, assignments),
+    bookings,
+    assignments,
     areas,
     coverage,
     leave,
+    occurrences,
+    occurrenceConflicts,
+  ] = await Promise.all([
+    loadPages<WorkforceCook & { primary_service_area_id: string | null }>(
+      (from, to) =>
+        admin
+          .from("cook_profiles")
+          .select(
+            "id, display_name, is_active, service_postal_codes, available_weekdays, available_from, available_to, evening_available_from, evening_available_to, primary_service_area_id",
+          )
+          .order("id")
+          .range(from, to),
+      "cook availability",
+    ),
+    loadPages<WorkforceBooking & { id: string }>(
+      (from, to) =>
+        admin
+          .from("customer_bookings")
+          .select(
+            "id, cook_id, schedule_type, recurrence_frequency, service_date, subscription_start_date, weekdays, start_time, end_time",
+          )
+          .eq("status", "confirmed")
+          .or(
+            `schedule_type.eq.recurring,and(schedule_type.eq.one_time,service_date.eq.${date})`,
+          )
+          .order("id")
+          .range(from, to),
+      "confirmed bookings",
+    ),
+    loadPages<
+      Pick<
+        Database["public"]["Tables"]["booking_occurrence_assignments"]["Row"],
+        "booking_id" | "service_date" | "assigned_cook_id"
+      >
+    >(
+      (from, to) =>
+        admin
+          .from("booking_occurrence_assignments")
+          .select("booking_id, service_date, assigned_cook_id")
+          .eq("service_date", date)
+          .order("booking_id")
+          .range(from, to),
+      "occurrence assignments",
+    ),
+    loadPages<
+      Pick<
+        Database["public"]["Tables"]["service_areas"]["Row"],
+        "id" | "name" | "city" | "postal_codes"
+      >
+    >(
+      (from, to) =>
+        admin
+          .from("service_areas")
+          .select("id, name, city, postal_codes")
+          .eq("is_active", true)
+          .order("id")
+          .range(from, to),
+      "service areas",
+    ),
+    loadPages<Database["public"]["Tables"]["cook_service_areas"]["Row"]>(
+      (from, to) =>
+        admin
+          .from("cook_service_areas")
+          .select("cook_id, service_area_id")
+          .order("cook_id")
+          .order("service_area_id")
+          .range(from, to),
+      "cook service areas",
+    ),
+    loadPages<WorkforceLeave>(
+      (from, to) =>
+        admin
+          .from("cook_leave_requests")
+          .select("cook_id, leave_date, start_time, end_time, status")
+          .eq("leave_date", date)
+          .eq("status", "approved")
+          .order("id")
+          .range(from, to),
+      "approved leave",
+    ),
+    loadPages<WorkforceOccurrence>(
+      (from, to) =>
+        admin
+          .rpc("admin_workforce_occurrences", { p_date: date })
+          .range(from, to),
+      "individual visits",
+    ),
+    loadPages<
+      Database["public"]["Functions"]["admin_workforce_occurrence_conflicts"]["Returns"][number]
+    >(
+      (from, to) =>
+        admin
+          .rpc("admin_workforce_occurrence_conflicts", { p_date: date })
+          .range(from, to),
+      "individual visit conflicts",
+    ),
+  ]);
+  const legacyParentIds = new Set<string>();
+  for (let offset = 0; offset < bookings.length; offset += PAGE_SIZE) {
+    const ids = bookings.slice(offset, offset + PAGE_SIZE).map(({ id }) => id);
+    const retained = await loadPages(
+      (from, to) =>
+        admin
+          .rpc("admin_workforce_legacy_parent_ids", { p_booking_ids: ids, p_date: date })
+          .range(from, to),
+      "legacy parent reservations",
+    );
+    for (const { booking_id } of retained) legacyParentIds.add(booking_id);
+  }
+  return {
+    cooks,
+    bookings: applyWorkforceAssignments(
+      date,
+      bookings.filter(({ id }) => legacyParentIds.has(id)),
+      assignments,
+    ),
+    areas,
+    coverage,
+    leave,
+    occurrences,
+    occurrenceConflicts,
   };
 }
 

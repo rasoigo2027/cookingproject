@@ -78,10 +78,30 @@ describe("admin occurrence reassignment", () => {
       status: "success",
       message: "Visit assigned.",
     });
+
     expect(rpc).toHaveBeenCalledWith("assign_booking_occurrence", {
       p_booking_id: bookingId,
       p_occurrence_id: "a4000000-0000-4000-8000-000000000009",
       p_service_date: "2030-01-08",
+      p_cook_id: cookId,
+      p_admin_id: "admin-id",
+      p_reason: "Coverage",
+    });
+  });
+
+  it("reassigns the exact occurrence only if the expected cook still matches", async () => {
+    const request = form();
+    request.set("occurrenceId", "a4000000-0000-4000-8000-000000000009");
+    request.set("expectedCookId", "a4000000-0000-4000-8000-000000000003");
+    expect(await reassignOccurrence({}, request)).toEqual({
+      status: "success",
+      message: "Visit reassigned.",
+    });
+    expect(rpc).toHaveBeenCalledWith("reassign_assigned_booking_occurrence", {
+      p_booking_id: bookingId,
+      p_occurrence_id: "a4000000-0000-4000-8000-000000000009",
+      p_service_date: "2030-01-08",
+      p_expected_cook_id: "a4000000-0000-4000-8000-000000000003",
       p_cook_id: cookId,
       p_admin_id: "admin-id",
       p_reason: "Coverage",

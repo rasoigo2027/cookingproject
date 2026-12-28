@@ -107,7 +107,6 @@ export default async function CookSection({
     return (
       <CookCompletedVisits
         supabase={supabase}
-        userId={userId}
         searchParams={searchParams}
       />
     );

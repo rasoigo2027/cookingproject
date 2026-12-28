@@ -18,6 +18,8 @@ import type { BookingMenuItemSnapshot } from "@/lib/validation/customer-booking"
 import { CookVisitOtp } from "@/components/portals/cook-visit-otp";
 import { markCookVisitArrived } from "@/app/actions/cook-visits";
 import { CookRoutePreview } from "@/components/portals/cook-route-preview";
+import { OccurrenceExecutionControls } from "@/components/portals/occurrence-execution-controls";
+import type { PortalOccurrenceVisit } from "@/lib/database/portal-occurrence-visits";
 
 type CookScheduleEntry = CookScheduleBooking & {
   selectedItems: BookingMenuItemSnapshot[];
@@ -127,10 +129,12 @@ function CookVisitArrival({
 
 export function CookScheduleClient({
   bookings,
+  occurrenceVisits,
   limit,
   browserKey,
 }: {
   bookings: CookScheduleEntry[];
+  occurrenceVisits: PortalOccurrenceVisit[];
   limit?: number;
   browserKey: string;
 }) {
@@ -152,10 +156,25 @@ export function CookScheduleClient({
     }
 
     const entries: ScheduledVisit[] = [];
+    const occurrenceKeys = new Set(
+      bookings
+        .filter((booking) => booking.occurrence_id)
+        .map((booking) => `${booking.id}:${booking.service_date}`),
+    );
     for (const booking of bookings) {
+      if (booking.occurrence_id && booking.service_date) {
+        entries.push({
+          booking,
+          visit: getCookVisitWindowForDate(booking, booking.service_date),
+          progress: null,
+        });
+        continue;
+      }
       const visitDates = new Set<string>();
       for (const progress of booking.visits) {
         visitDates.add(progress.service_date);
+        if (occurrenceKeys.has(`${booking.id}:${progress.service_date}`))
+          continue;
         if (progress.completed_at) continue;
         entries.push({
           booking,
@@ -175,11 +194,12 @@ export function CookScheduleClient({
         );
       }
       if (upcomingVisit && !visitDates.has(upcomingVisit.serviceDate)) {
-        entries.push({
-          booking,
-          visit: upcomingVisit,
-          progress: null,
-        });
+        if (!occurrenceKeys.has(`${booking.id}:${upcomingVisit.serviceDate}`))
+          entries.push({
+            booking,
+            visit: upcomingVisit,
+            progress: null,
+          });
       }
     }
 
@@ -228,13 +248,20 @@ export function CookScheduleClient({
     <>
       <ol className="mt-8 space-y-5">
         {visibleSchedule.map(({ booking, visit, progress }) => {
+          const occurrence = booking.occurrence_id
+            ? occurrenceVisits.find(
+                (item) => item.occurrence_id === booking.occurrence_id,
+              )
+            : undefined;
           const dateTimestamp =
             visit?.startAt ??
             (booking.service_date
               ? Date.parse(`${booking.service_date}T12:00:00.000Z`)
               : null);
           const isInProgress =
-            progress?.started_at !== null && progress?.started_at !== undefined;
+            occurrence?.execution_status === "in_progress" ||
+            (progress?.started_at !== null &&
+              progress?.started_at !== undefined);
           const hasVisitEnded =
             visit !== null && now !== null && now >= visit.endAt;
           const targetAt =
@@ -251,7 +278,10 @@ export function CookScheduleClient({
 
           return (
             <li
-              key={`${booking.id}-${visit?.serviceDate ?? booking.service_date ?? "loading"}`}
+              key={
+                booking.occurrence_id ??
+                `${booking.id}-${visit?.serviceDate ?? booking.service_date ?? "loading"}`
+              }
             >
               <article className="rg-card grid gap-6 p-5 sm:p-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
                 <div>
@@ -275,6 +305,13 @@ export function CookScheduleClient({
                         : " · Weekly"
                       : ""}
                   </p>
+                  {booking.occurrence_id && (
+                    <p className="text-muted-foreground mt-1 text-sm">
+                      Individual visit ·{" "}
+                      {occurrence?.customer_name ?? "Customer"} ·{" "}
+                      {occurrence?.duration_minutes ?? "—"} minutes
+                    </p>
+                  )}
                   {booking.schedule_type === "recurring" &&
                     booking.subscription_start_date && (
                       <p className="text-muted-foreground mt-1 text-sm">
@@ -361,17 +398,20 @@ export function CookScheduleClient({
                         now={now}
                       />
                     )}
-                    {visit && now !== null && !progress?.completed_at && (
-                      <CookVisitArrival
-                        bookingId={booking.id}
-                        serviceDate={visit.serviceDate}
-                        arrivedAt={progress?.arrived_at ?? null}
-                        isToday={
-                          visit.serviceDate === getIndiaDateKey(new Date(now))
-                        }
-                        hasVisitEnded={hasVisitEnded}
-                      />
-                    )}
+                    {visit &&
+                      now !== null &&
+                      !progress?.completed_at &&
+                      !booking.occurrence_id && (
+                        <CookVisitArrival
+                          bookingId={booking.id}
+                          serviceDate={visit.serviceDate}
+                          arrivedAt={progress?.arrived_at ?? null}
+                          isToday={
+                            visit.serviceDate === getIndiaDateKey(new Date(now))
+                          }
+                          hasVisitEnded={hasVisitEnded}
+                        />
+                      )}
                   </div>
                 </div>
 
@@ -401,7 +441,9 @@ export function CookScheduleClient({
                     </p>
                   ) : visit && now !== null && now >= visit.startAt ? (
                     <p role="status" className="text-muted-foreground text-sm">
-                      Waiting for start code
+                      {booking.occurrence_id
+                        ? "Scheduled time reached"
+                        : "Waiting for start code"}
                     </p>
                   ) : (
                     <p role="status" className="text-muted-foreground text-sm">
@@ -418,7 +460,34 @@ export function CookScheduleClient({
                 </div>
                 {visit && (
                   <div className="md:col-span-2">
-                    {progress ? (
+                    {booking.occurrence_id ? (
+                      occurrence ? (
+                        <OccurrenceExecutionControls
+                          role="cook"
+                          occurrenceId={occurrence.occurrence_id}
+                          occurrenceStatus={occurrence.occurrence_status}
+                          executionStatus={occurrence.execution_status}
+                          assignmentAccepted={occurrence.assignment_accepted}
+                          offeredPolicyVersion={occurrence.offered_policy_version}
+                          offeredCookBasisPoints={occurrence.offered_cook_basis_points}
+                          needsReview={
+                            occurrence.visit_id !== null &&
+                            occurrence.execution_status === null
+                          }
+                          canArrive={
+                            now !== null &&
+                            occurrence.service_date ===
+                              getIndiaDateKey(new Date(now))
+                          }
+                          canStart={now !== null && visit.startAt <= now}
+                        />
+                      ) : (
+                        <p role="alert" className="mt-4 text-sm">
+                          Visit progress is unavailable. Refresh or contact
+                          support.
+                        </p>
+                      )
+                    ) : progress ? (
                       <CookVisitOtp
                         bookingId={booking.id}
                         serviceDate={visit.serviceDate}

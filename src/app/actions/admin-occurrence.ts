@@ -84,20 +84,39 @@ export async function reassignOccurrence(
         message: "Choose a visit and cook, and provide a reason.",
       };
     }
-    const { error } = await admin.rpc("assign_booking_occurrence", {
+    const expectedCook = formData.has("expectedCookId")
+      ? z.uuid().safeParse(formData.get("expectedCookId"))
+      : null;
+    if (expectedCook && !expectedCook.success) {
+      return {
+        status: "error",
+        message: "Refresh this visit before reassigning.",
+      };
+    }
+    const args = {
       p_booking_id: parsed.data.bookingId,
       p_occurrence_id: parsed.data.occurrenceId,
       p_service_date: parsed.data.serviceDate,
       p_cook_id: parsed.data.cookId,
       p_admin_id: userId,
       p_reason: parsed.data.reason,
-    });
+    };
+    const { error } = expectedCook?.success
+      ? await admin.rpc("reassign_assigned_booking_occurrence", {
+          ...args,
+          p_expected_cook_id: expectedCook.data,
+        })
+      : await admin.rpc("assign_booking_occurrence", args);
     if (error) {
       const messages = new Set([
         "Occurrence not found or booking unavailable",
         "The occurrence is already assigned or unavailable",
         "Choose a future occurrence",
         "The selected cook is not eligible or available",
+        "The occurrence assignment changed; refresh and try again",
+        "Cook is already assigned",
+        "Visit execution requires admin review before reassignment",
+        "An active visit requires admin review before changing its assignment",
       ]);
       if (!messages.has(error.message))
         console.error("Unable to assign occurrence:", error);
@@ -112,7 +131,10 @@ export async function reassignOccurrence(
     revalidatePath("/admin/subscriptions");
     revalidatePath("/cook/schedule");
     revalidatePath("/cook/dashboard");
-    return { status: "success", message: "Visit assigned." };
+    return {
+      status: "success",
+      message: expectedCook ? "Visit reassigned." : "Visit assigned.",
+    };
   }
   const parsed = reassignmentSchema.safeParse({
     bookingId: formData.get("bookingId"),
@@ -140,6 +162,7 @@ export async function reassignOccurrence(
       "The visit has already started",
       "The replacement cook is not eligible or available",
       "The replacement cook cannot prepare non-vegetarian dishes",
+      "Individual visits exist for this booking; use occurrence assignment",
     ]);
     if (!messages.has(error.message)) {
       console.error("Unable to reassign occurrence:", error);

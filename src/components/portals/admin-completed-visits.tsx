@@ -42,14 +42,14 @@ export async function AdminCompletedVisits({
   return (
     <PortalShell kind="admin" section="completed-visits">
       <p className="text-muted-foreground mt-8 max-w-2xl leading-relaxed">
-        View customer visits verified by their assigned cooks, including start
-        and finish times.
+        Review individual visit status and actual times alongside legacy history.
       </p>
       <CompletedVisitHistory
         visits={result.data ?? []}
         showCustomer
-        description="Only visits verified with both customer codes are listed."
-        emptyMessage="Verified completed visits will appear here after a cook confirms the customer’s finish code."
+        heading="Visit history"
+        description="Individual visits and legacy records remain separate. Possible historical overlaps require review."
+        emptyMessage="Visit history will appear here."
         basePath="/admin/completed-visits"
         page={page}
         totalPages={totalPages}

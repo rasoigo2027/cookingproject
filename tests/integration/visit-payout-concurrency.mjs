@@ -109,8 +109,8 @@ test("concurrent payouts cannot record the same completed visit twice", async ()
       values ('${visit}', '${booking}', current_date, now() - interval '2 hours', now() - interval '1 hour');
     `);
     const payout = `
-      select public.record_cook_payout_for_visits('${cook}', 100, 'Race', null,
-        '${admin}', array['${visit}']::uuid[]);
+      select public.record_confirmed_cook_payout_for_visits('${cook}', 100, 'Race', 'Bank reference',
+        '${admin}', array['${visit}']::uuid[], true);
     `;
     const first = runAsync(
       `begin; set local role service_role; ${payout} select pg_sleep(6); commit;`,

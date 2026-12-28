@@ -7,9 +7,59 @@ export type Json =
   | Json[];
 export type CatalogueDietaryType = "vegetarian" | "egg" | "non_vegetarian";
 
+type ServiceHistoryRow = {
+  visit_id: string | null;
+  occurrence_id: string | null;
+  booking_id: string;
+  service_date: string;
+  scheduled_start: string | null;
+  scheduled_end: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  status: string;
+  cook_id: string | null;
+  cook_name: string | null;
+  customer_name: string | null;
+  selected_items: Json;
+  exception_resolved: boolean;
+  ambiguous_history: boolean;
+  sort_at: string;
+};
+
 export type Database = {
   public: {
     Tables: {
+      booking_occurrence_execution_events: {
+        Row: {
+          id: number;
+          occurrence_id: string;
+          visit_id: string;
+          previous_status: string | null;
+          new_status: string;
+          actor_id: string;
+          reason: string;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      booking_occurrence_assignment_events: {
+        Row: {
+          id: number;
+          occurrence_id: string;
+          previous_cook_id: string | null;
+          assigned_cook_id: string | null;
+          previous_status: string | null;
+          new_status: string | null;
+          actor_id: string;
+          reason: string;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       booking_occurrences: {
         Row: {
           id: string;
@@ -579,6 +629,20 @@ export type Database = {
           occurrence_id: string | null;
           service_date: string;
           arrived_at: string | null;
+          arrived_by: string | null;
+          execution_status:
+            | "arrived"
+            | "verified"
+            | "in_progress"
+            | "completed"
+            | "cancelled"
+            | "exception"
+            | null;
+          execution_cook_id: string | null;
+          verified_at: string | null;
+          verified_by: string | null;
+          started_by: string | null;
+          exception_from_status: string | null;
           started_at: string | null;
           completed_at: string | null;
           completed_by_cook_id: string | null;
@@ -871,6 +935,211 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      admin_legacy_recurring_occurrence_exceptions: {
+        Args: Record<string, never>;
+        Returns: Database["public"]["Tables"]["recurring_occurrence_exceptions"]["Row"][];
+      };
+      admin_occurrence_revalidation_exceptions: {
+        Args: Record<string, never>;
+        Returns: {
+          id: string;
+          booking_id: string;
+          service_date: string;
+          start_time: string;
+          end_time: string;
+          duration_minutes: number;
+          status: "planned" | "scheduled";
+          assigned_cook_id: string | null;
+          reason: string;
+          checked_at: string;
+          booking_status: string;
+        }[];
+      };
+      reassign_assigned_booking_occurrence: {
+        Args: {
+          p_booking_id: string;
+          p_occurrence_id: string;
+          p_service_date: string;
+          p_expected_cook_id: string;
+          p_cook_id: string;
+          p_admin_id: string;
+          p_reason: string;
+        };
+        Returns: undefined;
+      };
+      transition_occurrence_visit: {
+        Args: {
+          p_occurrence_id: string;
+          p_action: string;
+          p_reason?: string | null;
+        };
+        Returns: string;
+      };
+      admin_transition_occurrence_visit: {
+        Args: {
+          p_occurrence_id: string;
+          p_action: string;
+          p_actor: string;
+          p_reason: string;
+        };
+        Returns: string;
+      };
+      my_service_history: {
+        Args: Record<string, never>;
+        Returns: ServiceHistoryRow[];
+      };
+      admin_service_history: {
+        Args: Record<string, never>;
+        Returns: ServiceHistoryRow[];
+      };
+      admin_occurrence_payout_review: {
+        Args: Record<string, never>;
+        Returns: {
+          occurrence_id: string;
+          visit_id: string | null;
+          booking_id: string;
+          service_date: string;
+          cook_id: string | null;
+          execution_status: string;
+          payout_id: string | null;
+          review_state: string;
+        }[];
+      };
+      admin_occurrence_payout_reconciliation: {
+        Args: Record<string, never>;
+        Returns: { classification: string; total: number }[];
+      };
+      my_occurrence_earnings_review: {
+        Args: Record<string, never>;
+        Returns: {
+          occurrence_id: string;
+          booking_id: string;
+          service_date: string;
+          execution_status: string;
+          payout_id: string | null;
+          review_state: string;
+        }[];
+      };
+      admin_workforce_legacy_parent_ids: {
+        Args: { p_booking_ids: string[]; p_date: string };
+        Returns: { booking_id: string }[];
+      };
+      admin_workforce_occurrences: {
+        Args: { p_date: string };
+        Returns: {
+          id: string;
+          booking_id: string;
+          service_date: string;
+          start_time: string;
+          end_time: string;
+          status: "planned" | "scheduled" | "completed" | "cancelled";
+          assigned_cook_id: string | null;
+          address_id: string;
+          service_area_id: string | null;
+          interval_start: string;
+          interval_end: string;
+          interval_source: "scheduled" | "actual";
+        }[];
+      };
+      admin_workforce_occurrence_conflicts: {
+        Args: { p_date: string };
+        Returns: {
+          cook_id: string;
+          first_occurrence_id: string;
+          second_occurrence_id: string;
+          first_start: string;
+          first_end: string;
+          second_start: string;
+          second_end: string;
+          first_source: "scheduled" | "actual";
+          second_source: "scheduled" | "actual";
+          first_area_id: string | null;
+          second_area_id: string | null;
+          conflict_type: "overlap" | "travel";
+          reason: string;
+        }[];
+      };
+      cook_occurrence_backed_bookings: {
+        Args: Record<string, never>;
+        Returns: { booking_id: string }[];
+      };
+      historical_visit_classification_summary: {
+        Args: Record<string, never>;
+        Returns: { classification: string; total: number }[];
+      };
+      list_portal_occurrence_visits: {
+        Args: Record<string, never>;
+        Returns: {
+          occurrence_id: string;
+          booking_id: string;
+          service_date: string;
+          start_time: string;
+          end_time: string;
+          duration_minutes: number;
+          occurrence_status:
+            "planned" | "scheduled" | "completed" | "cancelled";
+          assigned_cook_id: string | null;
+          cook_name: string | null;
+          customer_name: string | null;
+          visit_id: string | null;
+          execution_status:
+            | "arrived"
+            | "verified"
+            | "in_progress"
+            | "completed"
+            | "cancelled"
+            | "exception"
+            | null;
+          arrived_at: string | null;
+          verified_at: string | null;
+          started_at: string | null;
+          completed_at: string | null;
+          assignment_accepted: boolean;
+          offered_policy_version: string | null;
+          offered_cook_basis_points: number | null;
+        }[];
+      };
+      accept_occurrence_assignment: {
+        Args: { p_occurrence_id: string; p_policy_version: string };
+        Returns: string;
+      };
+      record_confirmed_cook_payout_for_visits: {
+        Args: {
+          p_cook_id: string;
+          p_amount: number;
+          p_period_label: string;
+          p_reference_note: string;
+          p_recorded_by: string;
+          p_visit_ids: string[];
+          p_transfer_confirmed: boolean;
+        };
+        Returns: string;
+      };
+      list_assigned_cook_occurrences: {
+        Args: Record<string, never>;
+        Returns: {
+          occurrence_id: string;
+          booking_id: string;
+          service_date: string;
+          start_time: string;
+          end_time: string;
+          party_size: number | null;
+          selected_items: Json;
+          booking_created_at: string;
+          address_id: string;
+          address: {
+            id: string;
+            label: string;
+            address_line_1: string;
+            address_line_2: string | null;
+            landmark: string | null;
+            city: string;
+            state: string;
+            postal_code: string;
+          };
+          destination: { place_id: string; confirmed_at: string } | null;
+        }[];
+      };
       customer_occurrence_summaries: {
         Args: { p_booking_ids: string[] };
         Returns: {

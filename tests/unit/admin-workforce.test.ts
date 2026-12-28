@@ -61,6 +61,8 @@ describe("admin workforce view", () => {
         },
       ],
       bookings: [],
+      occurrences: [],
+      occurrenceConflicts: [],
       leave: [],
       areas: [{ id: areaId, name: "Kharadi", postal_codes: ["411001"] }],
       coverage: [{ cook_id: "cook-1", service_area_id: areaId }],
@@ -83,9 +85,9 @@ describe("admin workforce view", () => {
     expect(html).toContain("Customer bookings also");
     expect(html).toContain("require matching locality and PIN coverage");
     expect(html).toContain("Insufficient data");
-    expect(html).toContain("Peak simultaneous visits");
+    expect(html).toContain("Individual-visit peak");
     expect(html).toContain(
-      "occurrence-based reservations are not yet supported",
+      "Individual-visit demand uses the visit address locality",
     );
     expect(html).toContain("Projected demand");
     expect(html).toContain("20%");
@@ -101,10 +103,103 @@ describe("admin workforce view", () => {
     expect(loadWorkforceData).not.toHaveBeenCalled();
   });
 
+  it("shows assigned occurrence demand separately from unassigned proposals", async () => {
+    loadWorkforceData.mockResolvedValue({
+      cooks: [
+        {
+          id: "cook-1",
+          display_name: "Cook one",
+          is_active: true,
+          service_postal_codes: ["411001"],
+          available_weekdays: [1, 2, 3, 4, 5, 6, 7],
+          available_from: "08:00",
+          available_to: "12:00",
+          evening_available_from: "16:00",
+          evening_available_to: "20:00",
+          primary_service_area_id: areaId,
+        },
+      ],
+      bookings: [],
+      occurrences: [
+        {
+          id: "visit-1",
+          booking_id: "booking",
+          service_date: "2030-01-05",
+          start_time: "09:00",
+          end_time: "10:30",
+          status: "scheduled",
+          assigned_cook_id: "cook-1",
+          address_id: "address-1",
+          service_area_id: areaId,
+          interval_start: "2030-01-05T09:00:00+05:30",
+          interval_end: "2030-01-05T10:30:00+05:30",
+          interval_source: "scheduled",
+        },
+        {
+          id: "visit-2",
+          booking_id: "booking",
+          service_date: "2030-01-05",
+          start_time: "09:30",
+          end_time: "10:30",
+          status: "planned",
+          assigned_cook_id: null,
+          address_id: "address-1",
+          service_area_id: areaId,
+          interval_start: "2030-01-05T09:30:00+05:30",
+          interval_end: "2030-01-05T10:30:00+05:30",
+          interval_source: "scheduled",
+        },
+      ],
+      occurrenceConflicts: [
+        {
+          cook_id: "cook-1",
+          first_occurrence_id: "visit-1",
+          second_occurrence_id: "visit-3",
+          first_start: "2030-01-05T09:00:00+05:30",
+          first_end: "2030-01-05T10:30:00+05:30",
+          second_start: "2030-01-05T10:35:00+05:30",
+          second_end: "2030-01-05T11:35:00+05:30",
+          first_source: "actual",
+          second_source: "scheduled",
+          first_area_id: areaId,
+          second_area_id: areaId,
+          conflict_type: "travel",
+          reason: "Not enough time for travel and the required buffer",
+        },
+      ],
+      leave: [],
+      areas: [{ id: areaId, name: "Kharadi", postal_codes: ["411001"] }],
+      coverage: [{ cook_id: "cook-1", service_area_id: areaId }],
+    });
+    const html = renderToStaticMarkup(
+      await AdminWorkforce({
+        admin,
+        searchParams: Promise.resolve({ date: "2030-01-05", hour: "9" }),
+      }),
+    );
+    expect(html).toMatch(/Individual-visit peak<\/p><p[^>]*>1<\/p>/);
+    expect(html).toMatch(
+      /Cooks required for individual-visit peak \(20% reserve\)<\/p><p[^>]*>2<\/p>/,
+    );
+    expect(html).toMatch(
+      /Unassigned planned visits during the hour \(not confirmed\)<\/p><p[^>]*>1<\/p>/,
+    );
+    expect(html).toContain("Travel conflict");
+    expect(html).toContain("visit-1");
+    expect(html).toContain("visit-3");
+    expect(html).toContain("(actual)");
+    expect(html).toContain(
+      "Not enough time for travel and the required buffer",
+    );
+    expect(html).toContain("Insufficient data");
+  });
+
   it("explains when no active localities are configured", async () => {
     loadWorkforceData.mockResolvedValue({
       cooks: [],
       bookings: [],
+      occurrences: [],
+      occurrenceConflicts: [],
       leave: [],
       areas: [],
       coverage: [],
@@ -158,6 +253,8 @@ describe("admin workforce view", () => {
           end_time: "10:00:00",
         },
       ],
+      occurrences: [],
+      occurrenceConflicts: [],
       leave: ["cook-1", "cook-2"].map((id) => ({
         cook_id: id,
         leave_date: "2030-01-05",

@@ -5,7 +5,8 @@ select no_plan();
 
 insert into auth.users (id, email, raw_user_meta_data) values
  ('a6000000-0000-4000-8000-000000000001','occurrence-identity-customer@example.test','{"account_type":"customer","full_name":"Occurrence Customer"}'),
- ('a6000000-0000-4000-8000-000000000002','occurrence-identity-admin@example.test','{}');
+ ('a6000000-0000-4000-8000-000000000002','occurrence-identity-admin@example.test','{}'),
+ ('a6000000-0000-4000-8000-000000000005','occurrence-identity-cook@example.test','{}');
 insert into public.service_areas (id, name, city, state, postal_codes, is_active)
 values ('a6000000-0000-4000-8000-000000000003','Identity Area','Pune','Maharashtra',array['454537'],true);
 insert into public.customer_addresses (id,user_id,label,address_line_1,city,state,postal_code,service_area_id)
@@ -102,13 +103,42 @@ select throws_ok($$ update public.booking_occurrence_assignment_events set reaso
 select throws_ok($$ delete from public.booking_occurrence_assignment_events $$,
  'P0001', 'Occurrence assignment events are immutable', 'assignment events cannot be deleted');
 
+update public.booking_occurrences set status = 'scheduled'
+where id = 'a6000000-0000-4000-8000-000000000009';
+select ok(not has_function_privilege('anon','public.list_assigned_cook_occurrences()','execute'),
+ 'anonymous callers cannot read assigned occurrence schedules');
+select set_config('request.jwt.claim.sub','a6000000-0000-4000-8000-000000000005',true);
+set local role authenticated;
+select is((select count(*)::integer from public.list_assigned_cook_occurrences()), 2,
+ 'assigned cook sees both same-day scheduled occurrences');
+select is((select count(distinct occurrence_id)::integer from public.list_assigned_cook_occurrences()), 2,
+ 'each displayed reservation has its own occurrence identity');
+select is((select address->>'address_line_1' from public.list_assigned_cook_occurrences()
+ where occurrence_id = 'a6000000-0000-4000-8000-000000000010'), '1 Test Street',
+ 'the assigned cook sees the visit address');
+reset role;
+select set_config('request.jwt.claim.sub','a6000000-0000-4000-8000-000000000006',true);
+set local role authenticated;
+select is((select count(*)::integer from public.list_assigned_cook_occurrences()), 0,
+ 'another cook cannot read these occurrences');
+reset role;
+select set_config('request.jwt.claim.sub','a6000000-0000-4000-8000-000000000001',true);
+set local role authenticated;
+select is((select count(*)::integer from public.list_assigned_cook_occurrences()), 0,
+ 'a customer cannot read a cook occurrence schedule');
+reset role;
+select set_config('request.jwt.claim.sub','a6000000-0000-4000-8000-000000000002',true);
+
 insert into public.booking_occurrences (id,booking_id,service_date,start_time,end_time,status,assigned_cook_id)
 values ('a6000000-0000-4000-8000-000000000011','a6000000-0000-4000-8000-000000000007',
  (now() at time zone 'Asia/Kolkata')::date - 1,'09:00','10:00','completed','a6000000-0000-4000-8000-000000000006');
-insert into public.booking_occurrences (id,booking_id,service_date,start_time,end_time)
-values ('a6000000-0000-4000-8000-000000000012','a6000000-0000-4000-8000-000000000007','2030-01-02','14:00','15:00');
-insert into public.booking_visits (occurrence_id,service_date,arrived_at,started_at)
-values ('a6000000-0000-4000-8000-000000000012','2030-01-02',now(),now());
+insert into public.booking_occurrences (id,booking_id,service_date,start_time,end_time,assigned_cook_id)
+values ('a6000000-0000-4000-8000-000000000012','a6000000-0000-4000-8000-000000000007','2030-01-02','14:00','15:00','a6000000-0000-4000-8000-000000000005');
+insert into public.booking_visits (occurrence_id,service_date,execution_status,execution_cook_id,
+ arrived_at,arrived_by,verified_at,verified_by,started_at,started_by)
+values ('a6000000-0000-4000-8000-000000000012','2030-01-02','in_progress',
+ 'a6000000-0000-4000-8000-000000000005',now(),'a6000000-0000-4000-8000-000000000005',
+ now(),'a6000000-0000-4000-8000-000000000001',now(),'a6000000-0000-4000-8000-000000000005');
 
 select throws_ok($$ update public.customer_bookings set start_time = '08:30'
  where id = 'a6000000-0000-4000-8000-000000000007' $$,
@@ -129,7 +159,8 @@ reset role;
 select is((select status from public.customer_bookings where id = 'a6000000-0000-4000-8000-000000000007'),
  'confirmed','blocked cancellation leaves the parent confirmed');
 select is((select count(*)::integer from public.booking_parent_change_events),0,'blocked cancellation has no parent audit');
-update public.booking_visits set completed_at = now()
+update public.booking_visits set completed_at = now(), execution_status = 'completed',
+ completed_by_cook_id = 'a6000000-0000-4000-8000-000000000005'
 where occurrence_id = 'a6000000-0000-4000-8000-000000000012';
 set local role authenticated;
 select throws_ok($$ do $body$ begin
@@ -161,6 +192,11 @@ select is((select count(*)::integer from public.booking_parent_change_events whe
 select is((select count(*)::integer from public.booking_occurrence_assignment_events where new_status = 'cancelled'
  and actor_id = 'a6000000-0000-4000-8000-000000000001' and reason = 'Customer cancelled booking'),
  3,'each cancellation is audited with the authenticated customer');
+select set_config('request.jwt.claim.sub','a6000000-0000-4000-8000-000000000005',true);
+set local role authenticated;
+select is((select count(*)::integer from public.list_assigned_cook_occurrences()), 0,
+ 'cancelled occurrences do not appear in the cook schedule');
+reset role;
 set local role service_role;
 select throws_ok($$ select * from public.find_available_cooks_for_occurrence(
  'a6000000-0000-4000-8000-000000000007','a6000000-0000-4000-8000-000000000009') $$,

@@ -13,18 +13,15 @@ function pageNumber(value: string | string[] | undefined) {
 
 export async function CookCompletedVisits({
   supabase,
-  userId,
   searchParams,
 }: {
   supabase: SupabaseClient<Database>;
-  userId: string;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
   let page = pageNumber(params.page);
   let result = await listCookCompletedVisitsPage(
     supabase,
-    userId,
     page,
     PAGE_SIZE,
   );
@@ -40,7 +37,6 @@ export async function CookCompletedVisits({
     page = totalPages;
     result = await listCookCompletedVisitsPage(
       supabase,
-      userId,
       page,
       PAGE_SIZE,
     );
@@ -54,12 +50,13 @@ export async function CookCompletedVisits({
   return (
     <PortalShell kind="cook" section="completed-visits">
       <p className="text-muted-foreground mt-8 max-w-2xl leading-relaxed">
-        Review every visit completed with the customer’s finish code.
+        Review your individual visits and earlier completed visits.
       </p>
       <CompletedVisitHistory
         visits={result.data ?? []}
-        description="Every visit is saved after you verify the customer’s finish code."
-        emptyMessage="Once you verify a finish code, that visit will be saved here."
+        heading="Visit history"
+        description="Individual visits show their current status and actual times. Earlier legacy visits remain separate."
+        emptyMessage="Your visit history will appear here."
         basePath="/cook/completed-visits"
         page={page}
         totalPages={totalPages}
