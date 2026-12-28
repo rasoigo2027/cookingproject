@@ -31,6 +31,14 @@ where id = 'eb000000-0000-4000-8000-000000000002';
 insert into public.cook_documents (cook_id, kind, object_path, status)
 select 'eb000000-0000-4000-8000-000000000002', kind, 'leave-test/' || kind, 'approved'
 from unnest(array['identity','address','police','photo']) kind;
+insert into public.catalogue_meals (id, name, sort_order, is_active)
+values ('breakfast', 'Breakfast', 1, true) on conflict (id) do nothing;
+insert into public.catalogue_subcategories (id, meal_id, name, sort_order, is_active)
+values ('eb000000-0000-4000-8000-000000000007', 'breakfast', 'Leave dishes', 1, true);
+insert into public.catalogue_dishes (id, name, dietary_type, is_active)
+values ('eb000000-0000-4000-8000-000000000008', 'Leave Dish', 'vegetarian', true);
+insert into public.catalogue_meal_dishes (subcategory_id, dish_id, is_active)
+values ('eb000000-0000-4000-8000-000000000007', 'eb000000-0000-4000-8000-000000000008', true);
 
 select set_config('request.jwt.claim.sub','eb000000-0000-4000-8000-000000000002',true);
 set local role authenticated;
@@ -50,10 +58,11 @@ select set_config('request.jwt.claim.sub','eb000000-0000-4000-8000-000000000001'
 select is((select count(*)::int from public.find_available_cooks(
  'eb000000-0000-4000-8000-000000000006', null, 'one_time',
  (now() at time zone 'Asia/Kolkata')::date + 5, null, null, '09:00','10:00')), 1, 'pending leave does not block');
-create temporary table existing_leave_booking as select public.create_customer_booking_with_menu_and_party_size(
- 'eb000000-0000-4000-8000-000000000006', 'one_time',
- (now() at time zone 'Asia/Kolkata')::date + 5, null, null, '09:00', 'choose',
- 'eb000000-0000-4000-8000-000000000002', array[]::uuid[], array[]::uuid[], 1::smallint) id;
+create temporary table existing_leave_booking as select public.create_one_time_booking_with_quote(
+ 'eb000000-0000-4000-8000-000000000009', 'eb000000-0000-4000-8000-000000000006',
+ (now() at time zone 'Asia/Kolkata')::date + 5, '09:00', 'choose',
+ 'eb000000-0000-4000-8000-000000000002',
+ array['eb000000-0000-4000-8000-000000000008']::uuid[], array[]::uuid[], 1::smallint, null, 119, 119) id;
 reset role;
 set local role service_role;
 select throws_ok($$ select public.review_cook_leave((select id from public.cook_leave_requests where cook_id = 'eb000000-0000-4000-8000-000000000002' limit 1),
@@ -82,10 +91,11 @@ select is((select count(*)::int from public.find_available_cooks(
 select is((select count(*)::int from public.find_available_cooks(
  'eb000000-0000-4000-8000-000000000006', null, 'one_time',
  (now() at time zone 'Asia/Kolkata')::date + 8, null, null, '10:00','11:00')), 1, 'adjacent booking is allowed');
-select throws_ok($$ select public.create_customer_booking_with_menu_and_party_size(
- 'eb000000-0000-4000-8000-000000000006', 'one_time',
- (now() at time zone 'Asia/Kolkata')::date + 8, null, null, '08:30', 'choose',
- 'eb000000-0000-4000-8000-000000000002', array[]::uuid[], array[]::uuid[], 1::smallint) $$,
+select throws_ok($$ select public.create_one_time_booking_with_quote(
+ 'eb000000-0000-4000-8000-000000000010', 'eb000000-0000-4000-8000-000000000006',
+ (now() at time zone 'Asia/Kolkata')::date + 8, '08:30', 'choose',
+ 'eb000000-0000-4000-8000-000000000002',
+ array['eb000000-0000-4000-8000-000000000008']::uuid[], array[]::uuid[], 1::smallint, null, 119, 119) $$,
  'P0001', 'The selected cook is no longer available', 'transactional booking rejects partial overlap');
 select set_config('request.jwt.claim.sub','eb000000-0000-4000-8000-000000000002',true);
 select public.submit_cook_leave((now() at time zone 'Asia/Kolkata')::date + 6, null, null, true, 'Full day');

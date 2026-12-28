@@ -8,6 +8,7 @@ import {
 import { requireCookSession } from "@/lib/supabase/cook-session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getServiceBasePrices } from "@/lib/service-pricing-settings";
+import { requireLegacyVisit } from "@/lib/database/booking-visits";
 
 export async function CookEarnings() {
   const { supabase, userId } = await requireCookSession();
@@ -110,12 +111,14 @@ export async function CookEarnings() {
     });
   }
 
-  const attributedVisits = (visitsResult.data ?? []).filter(
-    (visit) =>
-      visit.completed_by_cook_id === userId ||
-      (visit.completed_by_cook_id === null &&
-        originalIds.has(visit.booking_id)),
-  );
+  const attributedVisits = (visitsResult.data ?? [])
+    .map((visit) => requireLegacyVisit(visit))
+    .filter(
+      (visit) =>
+        visit.completed_by_cook_id === userId ||
+        (visit.completed_by_cook_id === null &&
+          originalIds.has(visit.booking_id)),
+    );
   const originalEarnings = calculateVerifiedCookEarnings(
     originalBookings,
     attributedVisits.filter((visit) => originalIds.has(visit.booking_id)),

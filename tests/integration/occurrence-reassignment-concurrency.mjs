@@ -22,7 +22,7 @@ function command(sql, applicationName) {
     "psql",
     "-X",
     "-U",
-    "postgres",
+    "supabase_admin",
     "-d",
     "postgres",
     "-At",
@@ -80,9 +80,24 @@ test("reassignment serializes with bookings and duplicate reassignment", async (
     "phase2-occurrence",
   );
   const cleanup = `
+    alter table public.booking_parent_change_events disable trigger booking_parent_change_events_immutable;
+    delete from public.booking_parent_change_events where booking_id in
+      ('${booking}','a5000000-0000-4000-8000-000000000011','a5000000-0000-4000-8000-000000000012');
+    alter table public.booking_parent_change_events enable trigger booking_parent_change_events_immutable;
+    alter table public.booking_occurrence_assignment_events disable trigger occurrence_assignment_events_immutable;
+    delete from public.booking_occurrence_assignment_events where occurrence_id in
+      ('a5000000-0000-4000-8000-000000000013','a5000000-0000-4000-8000-000000000014',
+       'a5000000-0000-4000-8000-000000000016','a5000000-0000-4000-8000-000000000017');
+    alter table public.booking_occurrence_assignment_events enable trigger occurrence_assignment_events_immutable;
+    delete from public.booking_occurrences where id in
+      ('a5000000-0000-4000-8000-000000000013','a5000000-0000-4000-8000-000000000014',
+       'a5000000-0000-4000-8000-000000000016','a5000000-0000-4000-8000-000000000017');
     delete from public.booking_occurrence_assignment_audit where booking_id = '${booking}';
     delete from public.booking_occurrence_assignments where booking_id = '${booking}';
     delete from public.customer_bookings where customer_id = '${customer}';
+    delete from public.catalogue_meal_dishes where subcategory_id = 'a5000000-0000-4000-8000-000000000008';
+    delete from public.catalogue_subcategories where id = 'a5000000-0000-4000-8000-000000000008';
+    delete from public.catalogue_dishes where id = 'a5000000-0000-4000-8000-000000000009';
     delete from public.cook_documents where cook_id in ('${original}','${replacement}');
     delete from public.cook_profiles where id in ('${original}','${replacement}')
       or (display_name like 'Occurrence Race Helper %' and service_postal_codes = array['454536']);
@@ -117,6 +132,14 @@ test("reassignment serializes with bookings and duplicate reassignment", async (
       select cook,kind,cook::text || '/' || kind,'approved'
       from unnest(array['${original}','${replacement}']::uuid[]) cook,
         unnest(array['identity','address','police','photo']) kind;
+      insert into public.catalogue_meals (id,name,sort_order,is_active)
+      values ('breakfast','Breakfast',1,true) on conflict (id) do nothing;
+      insert into public.catalogue_subcategories (id,meal_id,name,sort_order,is_active)
+      values ('a5000000-0000-4000-8000-000000000008','breakfast','Race dishes',1,true);
+      insert into public.catalogue_dishes (id,name,dietary_type,is_active)
+      values ('a5000000-0000-4000-8000-000000000009','Race Dish','vegetarian',true);
+      insert into public.catalogue_meal_dishes (subcategory_id,dish_id,is_active)
+      values ('a5000000-0000-4000-8000-000000000008','a5000000-0000-4000-8000-000000000009',true);
       insert into public.customer_bookings
         (id,customer_id,address_id,cook_id,cook_name,party_size,schedule_type,subscription_start_date,
          weekdays,start_time,end_time,assignment_mode)
@@ -137,9 +160,11 @@ test("reassignment serializes with bookings and duplicate reassignment", async (
       begin;
       select set_config('request.jwt.claim.sub','${customer}',true);
       set local role authenticated;
-      select public.create_customer_booking_with_menu_and_party_size(
-        '${address}','one_time',${occurrenceDate},null,null,'10:30','choose','${replacement}',
-        array[]::uuid[],array[]::uuid[],2::smallint);
+      select public.create_one_time_booking_with_quote(
+        'a5000000-0000-4000-8000-000000000010','${address}',${occurrenceDate},
+        '10:30','choose','${replacement}',
+        array['a5000000-0000-4000-8000-000000000009']::uuid[],
+        array[]::uuid[],2::smallint,null,119,119);
       commit;
     `,
       "occurrence-booking",
@@ -169,6 +194,140 @@ test("reassignment serializes with bookings and duplicate reassignment", async (
       query(
         `select count(*) from public.booking_occurrence_assignment_audit where booking_id = '${booking}'`,
       ),
+      "1",
+    );
+
+    query(`
+      insert into public.customer_bookings
+        (id,customer_id,address_id,cook_id,cook_name,party_size,schedule_type,subscription_start_date,
+         weekdays,start_time,end_time,assignment_mode)
+      values
+        ('a5000000-0000-4000-8000-000000000011','${customer}','${address}','${original}',
+         'Occurrence Race Original',2,'recurring',(now() at time zone 'Asia/Kolkata')::date + 40,
+         array[1,2,3,4,5]::smallint[],'09:00','10:00','choose'),
+        ('a5000000-0000-4000-8000-000000000012','${customer}','${address}','${original}',
+         'Occurrence Race Original',2,'recurring',(now() at time zone 'Asia/Kolkata')::date + 40,
+         array[1,2,3,4,5]::smallint[],'09:00','10:00','choose');
+      insert into public.booking_occurrences (id,booking_id,service_date,start_time,end_time)
+      values
+        ('a5000000-0000-4000-8000-000000000013','a5000000-0000-4000-8000-000000000011',
+         (now() at time zone 'Asia/Kolkata')::date + 10,'09:00','10:00'),
+        ('a5000000-0000-4000-8000-000000000014','a5000000-0000-4000-8000-000000000012',
+         (now() at time zone 'Asia/Kolkata')::date + 10,'09:00','10:00');
+    `);
+    const date = `(now() at time zone 'Asia/Kolkata')::date + 10`;
+    const assignment = (bookingId, occurrenceId) =>
+      `select public.assign_booking_occurrence('${bookingId}','${occurrenceId}',${date},'${replacement}','${admin}','Coverage')`;
+    const firstAssignment = runAsync(
+      `begin; set local role service_role; ${assignment("a5000000-0000-4000-8000-000000000011", "a5000000-0000-4000-8000-000000000013")}; select pg_sleep(8); commit;`,
+      "assignment-first",
+    );
+    await waitForActivity("assignment-first", "wait_event = 'PgSleep'");
+    const duplicateAssignment = runAsync(
+      `begin; set local role service_role; ${assignment("a5000000-0000-4000-8000-000000000011", "a5000000-0000-4000-8000-000000000013")}; commit;`,
+      "assignment-duplicate",
+    );
+    const conflictingAssignment = runAsync(
+      `begin; set local role service_role; ${assignment("a5000000-0000-4000-8000-000000000012", "a5000000-0000-4000-8000-000000000014")}; commit;`,
+      "assignment-conflict",
+    );
+    const conflictingLegacy = runAsync(
+      `begin; select set_config('request.jwt.claim.sub','${customer}',true);
+       set local role authenticated;
+       select public.create_one_time_booking_with_quote(
+         'a5000000-0000-4000-8000-000000000015','${address}',${date},'09:00','choose','${replacement}',
+         array['a5000000-0000-4000-8000-000000000009']::uuid[],array[]::uuid[],2::smallint,null,119,119);
+       commit;`,
+      "assignment-legacy",
+    );
+    await waitForActivity("assignment-duplicate", "wait_event_type = 'Lock'");
+    await waitForActivity("assignment-conflict", "wait_event_type = 'Lock'");
+    await waitForActivity("assignment-legacy", "wait_event_type = 'Lock'");
+    const [winner, duplicate, conflict, legacy] = await Promise.all([
+      firstAssignment,
+      duplicateAssignment,
+      conflictingAssignment,
+      conflictingLegacy,
+    ]);
+    assert.equal(winner.status, 0, winner.stderr);
+    assert.notEqual(duplicate.status, 0);
+    assert.match(duplicate.stderr, /already assigned or unavailable/);
+    assert.notEqual(conflict.status, 0);
+    assert.match(conflict.stderr, /not eligible or available/);
+    assert.notEqual(legacy.status, 0);
+    assert.match(legacy.stderr, /no longer available/);
+    assert.equal(
+      query(`select count(*) from public.booking_occurrence_assignment_events
+      where occurrence_id in ('a5000000-0000-4000-8000-000000000013','a5000000-0000-4000-8000-000000000014')`),
+      "1",
+    );
+    assert.equal(
+      query(`select count(*) from public.booking_occurrences
+      where id in ('a5000000-0000-4000-8000-000000000013','a5000000-0000-4000-8000-000000000014')
+      and status = 'scheduled' and assigned_cook_id = '${replacement}'`),
+      "1",
+    );
+    const actionTest = spawnSync(
+      "pnpm",
+      [
+        "exec",
+        "vitest",
+        "run",
+        "tests/unit/occurrence-assignment-integration.test.ts",
+      ],
+      { encoding: "utf8", env: process.env },
+    );
+    assert.equal(
+      actionTest.status,
+      0,
+      `${actionTest.stdout}\n${actionTest.stderr}`,
+    );
+    query(`insert into public.booking_occurrences (id,booking_id,service_date,start_time,end_time)
+      values ('a5000000-0000-4000-8000-000000000017','a5000000-0000-4000-8000-000000000011',
+        (now() at time zone 'Asia/Kolkata')::date + 12,'09:00','10:00')`);
+    const assignmentBeforeCancellation = runAsync(
+      `begin; set local role service_role;
+       select public.assign_booking_occurrence('a5000000-0000-4000-8000-000000000011',
+         'a5000000-0000-4000-8000-000000000017',(now() at time zone 'Asia/Kolkata')::date + 12,
+         '${replacement}','${admin}','Coverage');
+       select pg_sleep(8); commit;`,
+      "assignment-before-cancellation",
+    );
+    await waitForActivity(
+      "assignment-before-cancellation",
+      "wait_event = 'PgSleep'",
+    );
+    const concurrentCancellation = runAsync(
+      `begin; select set_config('request.jwt.claim.sub','${customer}',true);
+       set local role authenticated;
+       select public.cancel_customer_booking('a5000000-0000-4000-8000-000000000011'); commit;`,
+      "cancellation-after-assignment",
+    );
+    await waitForActivity(
+      "cancellation-after-assignment",
+      "wait_event_type = 'Lock'",
+    );
+    const [raceAssignment, cancelled] = await Promise.all([
+      assignmentBeforeCancellation,
+      concurrentCancellation,
+    ]);
+    assert.equal(raceAssignment.status, 0, raceAssignment.stderr);
+    assert.equal(cancelled.status, 0, cancelled.stderr);
+    assert.equal(
+      query(`select status || ':' || coalesce(assigned_cook_id::text,'none')
+      from public.booking_occurrences where id = 'a5000000-0000-4000-8000-000000000017'`),
+      "cancelled:none",
+    );
+    assert.equal(
+      query(`select count(*) from public.booking_occurrence_assignment_events
+      where occurrence_id = 'a5000000-0000-4000-8000-000000000017'
+      and ((new_status = 'scheduled' and actor_id = '${admin}')
+        or (new_status = 'cancelled' and actor_id = '${customer}'))`),
+      "2",
+    );
+    assert.equal(
+      query(`select count(*) from public.booking_parent_change_events
+      where booking_id = 'a5000000-0000-4000-8000-000000000011' and actor_id = '${customer}'`),
       "1",
     );
   } finally {

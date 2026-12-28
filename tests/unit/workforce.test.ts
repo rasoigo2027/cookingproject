@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   calculateWorkforceDay,
+  applyWorkforceAssignments,
   workforceHour,
   type WorkforceBooking,
   type WorkforceCook,
@@ -32,6 +33,59 @@ const booking: WorkforceBooking = {
 };
 
 describe("workforce day", () => {
+  it("calculates peak simultaneous visits rather than cooks booked at any point in an hour", () => {
+    const cooks = [cook, { ...cook, id: "cook-2" }];
+    const first = { ...booking, start_time: "09:00:00", end_time: "09:20:00" };
+    const second = {
+      ...booking,
+      cook_id: "cook-2",
+      start_time: "09:20:00",
+      end_time: "09:50:00",
+    };
+    const build = (visits: WorkforceBooking[]) =>
+      workforceHour(
+        calculateWorkforceDay("2030-01-05", cooks, visits, new Map(), null, []),
+        "2030-01-05",
+        9,
+      );
+    expect(build([first, second]).assigned).toHaveLength(2);
+    expect(build([first, second]).peakConcurrent).toBe(1);
+    const overlapping = build([first, { ...second, start_time: "09:19:00" }]);
+    expect(overlapping.peakConcurrent).toBe(2);
+    expect(
+      calculateHiringRecommendation(overlapping.peakConcurrent, 2, 20),
+    ).toMatchObject({ required: 3, additional: 1 });
+  });
+  it("uses the assigned legacy occurrence cook only on the matching date", () => {
+    const assignments = [
+      {
+        booking_id: "booking-1",
+        service_date: "2030-01-05",
+        assigned_cook_id: "cook-2",
+      },
+    ];
+    const bookings = [{ ...booking, id: "booking-1" }];
+    const cooks = [cook, { ...cook, id: "cook-2" }];
+    const day = calculateWorkforceDay(
+      "2030-01-05",
+      cooks,
+      applyWorkforceAssignments("2030-01-05", bookings, assignments),
+      new Map(),
+      null,
+      [],
+    );
+    expect(
+      workforceHour(day, "2030-01-05", 9).assigned.map(
+        (entry) => entry.cook.id,
+      ),
+    ).toEqual(["cook-2"]);
+    expect(
+      applyWorkforceAssignments("2030-01-06", bookings, assignments)[0].cook_id,
+    ).toBe("cook-1");
+    expect(calculateHiringRecommendation(null, null, 20)).toEqual({
+      status: "INSUFFICIENT_DATA",
+    });
+  });
   it("uses explicit localities and counts a cook once across overlapping areas", () => {
     const coverage = new Map([["cook-1", ["area-1", "area-2"]]]);
     expect(

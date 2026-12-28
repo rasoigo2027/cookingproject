@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   bookings: vi.fn(),
+  quotes: vi.fn(),
+  summaries: vi.fn(),
   addresses: vi.fn(),
   started: vi.fn(),
   completed: vi.fn(),
@@ -19,6 +21,8 @@ vi.mock("@/lib/supabase/customer-session", () => ({
 }));
 vi.mock("@/lib/database/customer-bookings", () => ({
   listCustomerBookings: mocks.bookings,
+  listCustomerBookingQuotes: mocks.quotes,
+  listCustomerOccurrenceSummaries: mocks.summaries,
 }));
 vi.mock("@/lib/database/customer-addresses", () => ({
   listCustomerAddresses: mocks.addresses,
@@ -82,6 +86,20 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2030-01-02T12:00:00Z"));
   vi.clearAllMocks();
   mocks.bookings.mockResolvedValue({ data: [booking], error: null });
+  mocks.quotes.mockResolvedValue({ data: [], error: null });
+  mocks.summaries.mockResolvedValue({
+    data: [
+      {
+        booking_id: "booking",
+        planned_count: 0,
+        scheduled_count: 0,
+        completed_count: 0,
+        cancelled_count: 0,
+        future_cancellable_count: 0,
+      },
+    ],
+    error: null,
+  });
   mocks.addresses.mockResolvedValue({ data: [], error: null });
   mocks.destinations.mockResolvedValue({ data: [], error: null });
   mocks.started.mockResolvedValue({ data: [visit], error: null });

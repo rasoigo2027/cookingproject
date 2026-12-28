@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { requireLegacyVisit } from "@/lib/database/booking-visits";
 import type { Database } from "@/types/database";
 
 export type CookBookingAddress =
@@ -130,7 +131,8 @@ export async function listCookSchedule(
     ]),
   );
   const visitsByBookingId = new Map<string, CookBookingVisit[]>();
-  for (const visit of visitsResult.data) {
+  for (const row of visitsResult.data) {
+    const visit = requireLegacyVisit(row);
     const visits = visitsByBookingId.get(visit.booking_id) ?? [];
     visits.push(visit);
     visitsByBookingId.set(visit.booking_id, visits);

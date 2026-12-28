@@ -3,7 +3,12 @@ import { CalendarDays, ChefHat } from "lucide-react";
 import { PortalShell } from "@/components/portals/portal-shell";
 import { CustomerBookingControls } from "@/components/portals/customer-booking-controls";
 import { listCustomerAddresses } from "@/lib/database/customer-addresses";
-import { listCustomerBookings } from "@/lib/database/customer-bookings";
+import {
+  listCustomerBookings,
+  listCustomerBookingQuotes,
+  listCustomerOccurrenceSummaries,
+} from "@/lib/database/customer-bookings";
+import { formatIndianRupees } from "@/lib/pricing";
 import { listBookingDestinations } from "@/lib/database/booking-destinations";
 import { getNextCookVisit } from "@/lib/cook-schedule";
 import {
@@ -81,6 +86,37 @@ export default async function CustomerBookingsPage({
   );
   const now = new Date();
   const allBookings = bookingsResult.data ?? [];
+  const occurrenceSummaries = allBookings.length
+    ? await listCustomerOccurrenceSummaries(
+        supabase,
+        allBookings.map((booking) => booking.id),
+      )
+    : { data: [], error: null };
+  if (occurrenceSummaries.error || !occurrenceSummaries.data) {
+    throw new Error("Unable to load individual visit summaries.", {
+      cause: occurrenceSummaries.error,
+    });
+  }
+  const summariesByBooking = new Map(
+    occurrenceSummaries.data.map((summary) => [summary.booking_id, summary]),
+  );
+  if (allBookings.some((booking) => !summariesByBooking.has(booking.id))) {
+    throw new Error("An individual visit summary is missing.");
+  }
+  const quoteResult = allBookings.length
+    ? await listCustomerBookingQuotes(
+        supabase,
+        allBookings.map((booking) => booking.id),
+      )
+    : { data: [], error: null };
+  if (quoteResult.error) {
+    throw new Error("Unable to load your saved booking prices.", {
+      cause: quoteResult.error,
+    });
+  }
+  const quoteByBooking = new Map(
+    (quoteResult.data ?? []).map((quote) => [quote.booking_id, quote.total]),
+  );
   const destinationsResult =
     allBookings.length && view !== "history"
       ? await listBookingDestinations(
@@ -153,6 +189,7 @@ export default async function CustomerBookingsPage({
         .map(
           (item) => `${item.name}${item.kind === "extra" ? " (extra)" : ""}`,
         ),
+      quotedPrice: quoteByBooking.get(booking.id) ?? null,
     };
   });
   const bookings = (bookingsResult.data ?? []).filter((booking) => {
@@ -406,6 +443,7 @@ export default async function CustomerBookingsPage({
                 const selectedItems = bookingMenuItemsSnapshotSchema.parse(
                   booking.selected_items,
                 );
+                const savedQuote = quoteByBooking.get(booking.id);
 
                 return (
                   <li key={booking.id}>
@@ -456,6 +494,11 @@ export default async function CustomerBookingsPage({
                             : "Cook selected by you"}
                         </p>
                       </div>
+                      <p className="text-muted-foreground mt-4 text-sm">
+                        {savedQuote !== undefined
+                          ? `Confirmed service price: ${formatIndianRupees(savedQuote)}`
+                          : "No confirmed service price was saved for this booking."}
+                      </p>
                       {view !== "history" && (
                         <BookingPlaceConfirmation
                           key={`${booking.id}-${confirmations.get(booking.id) ?? ""}`}
@@ -570,6 +613,9 @@ export default async function CustomerBookingsPage({
                         <CustomerBookingControls
                           key={`${booking.id}-${booking.service_date ?? booking.weekdays?.join("-") ?? ""}-${booking.start_time}`}
                           booking={booking}
+                          occurrenceSummary={summariesByBooking.get(
+                            booking.id,
+                          )!}
                           canChange={isCustomerBookingChangeAllowed(
                             booking,
                             now,

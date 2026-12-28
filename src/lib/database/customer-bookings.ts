@@ -13,6 +13,39 @@ export type AvailableCook =
   Database["public"]["Functions"]["find_available_cooks"]["Returns"][number];
 export type CustomerBooking =
   Database["public"]["Tables"]["customer_bookings"]["Row"];
+export type BookingQuotePreview =
+  Database["public"]["Functions"]["calculate_booking_quote"]["Returns"][number];
+export type CustomerOccurrenceSummary =
+  Database["public"]["Functions"]["customer_occurrence_summaries"]["Returns"][number];
+
+export function listCustomerOccurrenceSummaries(
+  supabase: CustomerBookingClient,
+  bookingIds: string[],
+) {
+  return supabase.rpc("customer_occurrence_summaries", {
+    p_booking_ids: bookingIds,
+  });
+}
+
+export function getBookingQuotePreview(
+  supabase: CustomerBookingClient,
+  durationMinutes: number,
+) {
+  return supabase.rpc("calculate_booking_quote", {
+    p_frequency: "one_time",
+    p_duration_minutes: durationMinutes,
+  });
+}
+
+export function listCustomerBookingQuotes(
+  supabase: CustomerBookingClient,
+  bookingIds: string[],
+) {
+  return supabase
+    .from("booking_quotes")
+    .select("booking_id, total")
+    .in("booking_id", bookingIds);
+}
 
 export type CustomerBookingForManagement = Pick<
   CustomerBooking,
@@ -134,9 +167,33 @@ export function createCustomerBooking(
   assignmentMode: "choose" | "auto",
   cookId: string | null,
   menuSelection: CustomerBookingMenuSelection,
+  quote?: { requestId: string; basePrice: number; total: number },
 ) {
-  return supabase.rpc("create_customer_booking_with_duration", {
-    ...scheduleArguments(request),
+  if (request.frequency === "one_time") {
+    if (!quote || !request.serviceDate) {
+      throw new Error("A one-time booking requires a reviewed quote.");
+    }
+    return supabase.rpc("create_one_time_booking_with_quote", {
+      p_request_id: quote.requestId,
+      p_address_id: request.addressId,
+      p_service_date: request.serviceDate,
+      p_start_time: request.startTime,
+      p_assignment_mode: assignmentMode,
+      p_cook_id: cookId,
+      p_selected_dish_ids: menuSelection.dishIds,
+      p_selected_extra_ids: menuSelection.extraIds,
+      p_party_size: request.partySize,
+      p_optional_duration_minutes: request.serviceDurationMinutes ?? null,
+      p_expected_base_price: quote.basePrice,
+      p_expected_total: quote.total,
+    });
+  }
+  return supabase.rpc("create_recurring_booking_with_duration", {
+    p_address_id: request.addressId,
+    p_service_date: null,
+    p_subscription_start_date: request.subscriptionStartDate,
+    p_weekdays: request.frequency === "weekly" ? request.weekdays : null,
+    p_start_time: request.startTime,
     p_assignment_mode: assignmentMode,
     p_cook_id: cookId,
     p_selected_dish_ids: menuSelection.dishIds,

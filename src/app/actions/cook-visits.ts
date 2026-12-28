@@ -44,6 +44,12 @@ export async function markCookVisitArrived(
   formData: FormData,
 ): Promise<CookVisitOtpState> {
   const { supabase } = await requireCookSession();
+  if (formData.has("occurrenceId")) {
+    return {
+      status: "error",
+      message: "This visit is not available yet. Contact RasoiGo support.",
+    };
+  }
   const parsed = arrivalSchema.safeParse({
     bookingId: formData.get("bookingId"),
     serviceDate: formData.get("serviceDate"),
@@ -90,6 +96,12 @@ export async function verifyCookBookingVisitOtp(
   _previousState: CookVisitOtpState,
   formData: FormData,
 ): Promise<CookVisitOtpState> {
+  if (formData.has("occurrenceId")) {
+    return {
+      status: "error",
+      message: "This visit is not available yet. Contact RasoiGo support.",
+    };
+  }
   const parsed = verificationSchema.safeParse({
     bookingId: formData.get("bookingId"),
     serviceDate: formData.get("serviceDate"),

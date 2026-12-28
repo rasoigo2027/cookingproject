@@ -196,7 +196,8 @@ export async function AdminWorkforce({
           during that hour. PIN booking readiness, document verification, travel
           and buffers are not checked here. Current saved windows are used even
           for past dates. Customer bookings also require matching locality and
-          PIN coverage.
+          PIN coverage. The peak count covers existing bookings only;
+          occurrence-based reservations are not yet supported.
         </p>
         <p className="mt-1">
           {unconfiguredCount} active{" "}
@@ -301,6 +302,7 @@ export async function AdminWorkforce({
           ["Inactive cooks", workforce.length - activeCount],
           ["Free for the full hour", selected.available.length],
           ["Booked during the hour", selected.assigned.length],
+          ["Peak simultaneous visits", selected.peakConcurrent],
           ["Active cooks on approved leave", selected.onLeave.length],
           [
             "Otherwise-free cooks unavailable due to leave",

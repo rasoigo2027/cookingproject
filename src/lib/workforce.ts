@@ -35,6 +35,29 @@ export type WorkforceLeave = Pick<
   "cook_id" | "leave_date" | "start_time" | "end_time" | "status"
 >;
 
+export function applyWorkforceAssignments(
+  date: string,
+  bookings: readonly (WorkforceBooking & { id: string })[],
+  assignments: readonly {
+    booking_id: string;
+    service_date: string;
+    assigned_cook_id: string;
+  }[],
+): WorkforceBooking[] {
+  const cooksByBooking = new Map(
+    assignments
+      .filter((assignment) => assignment.service_date === date)
+      .map((assignment) => [
+        assignment.booking_id,
+        assignment.assigned_cook_id,
+      ]),
+  );
+  return bookings.map((booking) => ({
+    ...booking,
+    cook_id: cooksByBooking.get(booking.id) ?? booking.cook_id,
+  }));
+}
+
 type Interval = { start: number; end: number };
 
 function timestamp(date: string, time: string) {
@@ -186,5 +209,22 @@ export function workforceHour(
   const available = otherwiseAvailable.filter(
     (entry) => !entry.leave.some((interval) => overlap(interval, slot)),
   );
-  return { assigned, available, onLeave, leaveImpact };
+  const events = workforce.flatMap((entry) =>
+    entry.visits
+      .filter((visit) => overlap(visit, slot))
+      .flatMap((visit) => [
+        { at: Math.max(visit.start, slot.start), change: 1 },
+        { at: Math.min(visit.end, slot.end), change: -1 },
+      ]),
+  );
+  events.sort(
+    (left, right) => left.at - right.at || left.change - right.change,
+  );
+  let concurrent = 0;
+  let peakConcurrent = 0;
+  for (const event of events) {
+    concurrent += event.change;
+    peakConcurrent = Math.max(peakConcurrent, concurrent);
+  }
+  return { assigned, available, onLeave, leaveImpact, peakConcurrent };
 }

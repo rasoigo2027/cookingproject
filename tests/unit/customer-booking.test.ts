@@ -199,6 +199,12 @@ describe("customerBookingMenuSelectionSchema", () => {
     expect(
       customerBookingMenuSelectionSchema.safeParse({
         dishIds: [],
+        extraIds: ["3e3ed75a-cacc-4716-8185-2ab184632d18"],
+      }).success,
+    ).toBe(false);
+    expect(
+      customerBookingMenuSelectionSchema.safeParse({
+        dishIds: [],
         extraIds: [],
       }).success,
     ).toBe(false);

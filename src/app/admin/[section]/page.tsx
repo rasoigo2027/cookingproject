@@ -4,6 +4,7 @@ import { AdminCustomers } from "@/components/portals/admin-customers";
 import { AdminBookings } from "@/components/portals/admin-bookings";
 import { AdminPayoutSettings } from "@/components/portals/admin-payout-settings";
 import { AdminServicePricing } from "@/components/portals/admin-service-pricing";
+import { AdminMonthlyPackagePricing } from "@/components/portals/admin-monthly-package-pricing";
 import { AdminServiceDurations } from "@/components/portals/admin-service-durations";
 import { getServiceDurationOptions } from "@/lib/service-durations";
 import { AdminRisePricing } from "@/components/portals/admin-rise-pricing";
@@ -99,11 +100,18 @@ export default async function AdminSection({
   }
 
   if (section === "pricing") {
-    const [initialPrices, riseRates, durationOptions] = await Promise.all([
-      getServiceBasePrices(admin),
-      getRiseHourlyRates(admin),
-      getServiceDurationOptions(admin),
-    ]);
+    const [initialPrices, riseRates, durationOptions, packagePricing] =
+      await Promise.all([
+        getServiceBasePrices(admin),
+        getRiseHourlyRates(admin),
+        getServiceDurationOptions(admin),
+        admin.rpc("get_monthly_package_pricing"),
+      ]);
+    if (packagePricing.error || packagePricing.data.length !== 2) {
+      throw new Error("Unable to load monthly package pricing.", {
+        cause: packagePricing.error,
+      });
+    }
 
     return (
       <PortalShell kind="admin" section="pricing">
@@ -113,6 +121,7 @@ export default async function AdminSection({
           unchanged.
         </p>
         <AdminServicePricing initialPrices={initialPrices} />
+        <AdminMonthlyPackagePricing settings={packagePricing.data} />
         <AdminServiceDurations options={durationOptions} />
         <AdminRisePricing rates={riseRates} />
       </PortalShell>

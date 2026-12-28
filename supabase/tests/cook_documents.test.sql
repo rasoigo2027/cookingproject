@@ -28,6 +28,14 @@ insert into public.cook_service_areas (cook_id, service_area_id)
 values ('ea000000-0000-4000-8000-000000000002','ea000000-0000-4000-8000-000000000005');
 update public.cook_profiles set primary_service_area_id = 'ea000000-0000-4000-8000-000000000005'
 where id = 'ea000000-0000-4000-8000-000000000002';
+insert into public.catalogue_meals (id, name, sort_order, is_active)
+values ('breakfast', 'Breakfast', 1, true) on conflict (id) do nothing;
+insert into public.catalogue_subcategories (id, meal_id, name, sort_order, is_active)
+values ('ea000000-0000-4000-8000-000000000007', 'breakfast', 'Document dishes', 1, true);
+insert into public.catalogue_dishes (id, name, dietary_type, is_active)
+values ('ea000000-0000-4000-8000-000000000008', 'Document Dish', 'vegetarian', true);
+insert into public.catalogue_meal_dishes (subcategory_id, dish_id, is_active)
+values ('ea000000-0000-4000-8000-000000000007', 'ea000000-0000-4000-8000-000000000008', true);
 
 select set_config('request.jwt.claim.sub','ea000000-0000-4000-8000-000000000001',true);
 set local role authenticated;
@@ -88,10 +96,11 @@ select is((select count(*)::int from public.find_available_cooks(
  'ea000000-0000-4000-8000-000000000006', null, 'one_time',
  (now() at time zone 'Asia/Kolkata')::date + 5, null, null, '08:00','09:00')), 1,
  'all four approvals allow matching');
-create temporary table verified_booking as select public.create_customer_booking_with_menu_and_party_size(
- 'ea000000-0000-4000-8000-000000000006', 'one_time',
- (now() at time zone 'Asia/Kolkata')::date + 5, null, null, '08:00', 'choose',
- 'ea000000-0000-4000-8000-000000000002', array[]::uuid[], array[]::uuid[], 1::smallint) id;
+create temporary table verified_booking as select public.create_one_time_booking_with_quote(
+ 'ea000000-0000-4000-8000-000000000009', 'ea000000-0000-4000-8000-000000000006',
+ (now() at time zone 'Asia/Kolkata')::date + 5, '08:00', 'choose',
+ 'ea000000-0000-4000-8000-000000000002',
+ array['ea000000-0000-4000-8000-000000000008']::uuid[], array[]::uuid[], 1::smallint, null, 119, 119) id;
 select is((select count(*)::int from verified_booking), 1, 'a verified cook can be assigned');
 
 reset role;
@@ -107,16 +116,17 @@ select is((select count(*)::int from public.find_available_cooks(
  'ea000000-0000-4000-8000-000000000006', null, 'one_time',
  (now() at time zone 'Asia/Kolkata')::date + 6, null, null, '10:00','11:00')), 0,
  'a future visit cannot be assigned after a mandatory document expires');
-select throws_ok($$ select public.create_customer_booking_with_menu_and_party_size(
- 'ea000000-0000-4000-8000-000000000006', 'one_time',
- (now() at time zone 'Asia/Kolkata')::date + 6, null, null, '10:00', 'choose',
- 'ea000000-0000-4000-8000-000000000002', array[]::uuid[], array[]::uuid[], 1::smallint) $$,
+select throws_ok($$ select public.create_one_time_booking_with_quote(
+ 'ea000000-0000-4000-8000-000000000011', 'ea000000-0000-4000-8000-000000000006',
+ (now() at time zone 'Asia/Kolkata')::date + 6, '10:00', 'choose',
+ 'ea000000-0000-4000-8000-000000000002',
+ array['ea000000-0000-4000-8000-000000000008']::uuid[], array[]::uuid[], 1::smallint, null, 119, 119) $$,
  'P0001', 'The selected cook is no longer available',
  'customer-selected assignment rejects a document expiring before the visit');
-select throws_ok($$ select public.create_customer_booking_with_menu_and_party_size(
- 'ea000000-0000-4000-8000-000000000006', 'one_time',
- (now() at time zone 'Asia/Kolkata')::date + 6, null, null, '10:00', 'auto',
- null, array[]::uuid[], array[]::uuid[], 1::smallint) $$,
+select throws_ok($$ select public.create_one_time_booking_with_quote(
+ 'ea000000-0000-4000-8000-000000000012', 'ea000000-0000-4000-8000-000000000006',
+ (now() at time zone 'Asia/Kolkata')::date + 6, '10:00', 'auto', null,
+ array['ea000000-0000-4000-8000-000000000008']::uuid[], array[]::uuid[], 1::smallint, null, 119, 119) $$,
  'P0001', 'No cook is available for the selected address and timing',
  'automatic assignment rejects a document expiring before the visit');
 select throws_ok($$ select public.reschedule_customer_booking(

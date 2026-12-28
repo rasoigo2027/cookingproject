@@ -218,8 +218,8 @@ export const customerBookingMenuSelectionSchema = z
     dishIds: uniqueUuidArraySchema,
     extraIds: uniqueUuidArraySchema,
   })
-  .refine(({ dishIds, extraIds }) => dishIds.length + extraIds.length > 0, {
-    message: "Choose at least one dish or extra before creating a booking.",
+  .refine(({ dishIds }) => dishIds.length > 0, {
+    message: "Choose at least one dish before creating a booking.",
     path: ["dishIds"],
   });
 

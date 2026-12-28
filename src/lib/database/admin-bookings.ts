@@ -4,6 +4,42 @@ import type { AdminBookingFilters } from "@/lib/admin-booking-filters";
 
 type AdminBookingClient = SupabaseClient<Database>;
 
+export type AdminOccurrence = Pick<
+  Database["public"]["Tables"]["booking_occurrences"]["Row"],
+  | "id"
+  | "booking_id"
+  | "service_date"
+  | "start_time"
+  | "end_time"
+  | "duration_minutes"
+  | "status"
+  | "assigned_cook_id"
+>;
+
+export async function listAdminOccurrences(
+  admin: AdminBookingClient,
+  bookingIds: string[],
+) {
+  const occurrences: AdminOccurrence[] = [];
+  if (bookingIds.length === 0) return { data: occurrences, error: null };
+  for (let from = 0; ; from += 500) {
+    const result = await admin
+      .from("booking_occurrences")
+      .select(
+        "id, booking_id, service_date, start_time, end_time, duration_minutes, status, assigned_cook_id",
+      )
+      .in("booking_id", bookingIds)
+      .order("service_date")
+      .order("start_time")
+      .order("id")
+      .range(from, from + 499);
+    if (result.error) return { data: null, error: result.error };
+    if (!result.data) throw new Error("Occurrence response is missing.");
+    occurrences.push(...result.data);
+    if (result.data.length < 500) return { data: occurrences, error: null };
+  }
+}
+
 export type AdminBookingRecord = Pick<
   Database["public"]["Tables"]["customer_bookings"]["Row"],
   | "id"

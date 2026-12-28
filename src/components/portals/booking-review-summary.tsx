@@ -8,6 +8,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import type { CustomerAddress } from "@/lib/database/customer-addresses";
+import type { BookingQuotePreview } from "@/lib/database/customer-bookings";
 import { formatIndianRupees, type ServicePricingPlan } from "@/lib/pricing";
 import {
   weeklyScheduleOptions,
@@ -40,6 +41,7 @@ export function BookingReviewSummary({
   cookName,
   autoAssigned,
   pricing,
+  reviewedQuote,
   isPending,
   onConfirm,
   onEdit,
@@ -58,6 +60,7 @@ export function BookingReviewSummary({
   cookName: string | null;
   autoAssigned: boolean;
   pricing: ServicePricingPlan;
+  reviewedQuote?: BookingQuotePreview | null;
   isPending: boolean;
   onConfirm: () => void;
   onEdit: () => void;
@@ -165,7 +168,7 @@ export function BookingReviewSummary({
         </ul>
       </div>
 
-      <div className="border-border bg-background mt-4 flex flex-wrap items-end justify-between gap-4 rounded-xl border p-4">
+      <div className="border-border bg-background mt-4 rounded-xl border p-4">
         <div>
           <p className="text-sm font-bold">
             Estimated service price · {pricing.name}
@@ -174,15 +177,38 @@ export function BookingReviewSummary({
             Groceries are provided by you and are not included.
           </p>
         </div>
-        <p className="text-foreground font-serif text-3xl font-bold">
-          {formatIndianRupees(pricing.launchPrice)}
-        </p>
+        {reviewedQuote && frequency === "one_time" ? (
+          <dl className="mt-4 space-y-2 text-sm">
+            <div className="flex justify-between gap-4">
+              <dt>Base service price (60 minutes)</dt>
+              <dd>{formatIndianRupees(reviewedQuote.base_price)}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt>Duration adjustment</dt>
+              <dd>
+                {formatIndianRupees(
+                  reviewedQuote.per_visit_price - reviewedQuote.base_price,
+                )}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4 border-t pt-2 font-bold">
+              <dt>Estimated total · 1 visit</dt>
+              <dd>{formatIndianRupees(reviewedQuote.total)}</dd>
+            </div>
+          </dl>
+        ) : (
+          <p className="text-foreground mt-3 font-serif text-3xl font-bold">
+            {formatIndianRupees(pricing.launchPrice)}
+          </p>
+        )}
       </div>
 
       <p className="text-muted-foreground mt-4 text-sm leading-relaxed">
-        This estimate is not saved with your booking. Taxes and fees are not
-        specified. Payment is not collected yet; confirming reserves the cook
-        without a charge now.
+        {reviewedQuote && frequency === "one_time"
+          ? "The price is checked again and saved when you confirm. "
+          : "This estimate is not saved with your booking. "}
+        Taxes and fees are not included. Payment is not collected yet;
+        confirming reserves the cook without a charge now.
       </p>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">

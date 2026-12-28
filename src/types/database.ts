@@ -10,6 +10,22 @@ export type CatalogueDietaryType = "vegetarian" | "egg" | "non_vegetarian";
 export type Database = {
   public: {
     Tables: {
+      booking_occurrences: {
+        Row: {
+          id: string;
+          booking_id: string;
+          service_date: string;
+          start_time: string;
+          end_time: string;
+          duration_minutes: number;
+          status: "planned" | "scheduled" | "completed" | "cancelled";
+          assigned_cook_id: string | null;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       locality_travel_times: {
         Row: {
           from_service_area_id: string;
@@ -338,6 +354,30 @@ export type Database = {
         };
         Relationships: [];
       };
+      booking_quotes: {
+        Row: {
+          booking_id: string;
+          customer_id: string;
+          request_id: string;
+          request_details: Json;
+          currency: string;
+          frequency: string;
+          selected_items: Json;
+          service_duration_minutes: number;
+          pricing_key: string;
+          pricing_updated_at: string;
+          base_price: number;
+          per_visit_price: number;
+          visit_count: number;
+          charges: Json;
+          total: number;
+          created_at: string;
+          confirmed_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       customer_bookings: {
         Row: {
           id: string;
@@ -535,7 +575,8 @@ export type Database = {
       booking_visits: {
         Row: {
           id: string;
-          booking_id: string;
+          booking_id: string | null;
+          occurrence_id: string | null;
           service_date: string;
           arrived_at: string | null;
           started_at: string | null;
@@ -548,6 +589,7 @@ export type Database = {
         Insert: {
           id?: string;
           booking_id: string;
+          occurrence_id?: never;
           service_date: string;
           arrived_at?: string | null;
           started_at?: string | null;
@@ -560,6 +602,7 @@ export type Database = {
         Update: {
           id?: string;
           booking_id?: string;
+          occurrence_id?: never;
           service_date?: string;
           arrived_at?: string | null;
           started_at?: string | null;
@@ -828,6 +871,17 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      customer_occurrence_summaries: {
+        Args: { p_booking_ids: string[] };
+        Returns: {
+          booking_id: string;
+          planned_count: number;
+          scheduled_count: number;
+          completed_count: number;
+          cancelled_count: number;
+          future_cancellable_count: number;
+        }[];
+      };
       my_completed_cook_visits: {
         Args: Record<string, never>;
         Returns: {
@@ -838,6 +892,17 @@ export type Database = {
           completed_at: string | null;
           completed_by_cook_id: string | null;
         }[];
+      };
+      assign_booking_occurrence: {
+        Args: {
+          p_booking_id: string;
+          p_occurrence_id: string;
+          p_service_date: string;
+          p_cook_id: string;
+          p_admin_id: string;
+          p_reason: string;
+        };
+        Returns: undefined;
       };
       reassign_booking_occurrence: {
         Args: {
@@ -900,6 +965,133 @@ export type Database = {
       update_service_duration_options: {
         Args: { p_enabled_minutes: number[]; p_updated_by: string };
         Returns: undefined;
+      };
+      calculate_booking_quote: {
+        Args: { p_frequency: string; p_duration_minutes: number };
+        Returns: {
+          pricing_key: string;
+          pricing_updated_at: string;
+          base_price: number;
+          per_visit_price: number;
+          visit_count: number;
+          total: number;
+        }[];
+      };
+      calculate_monthly_package_terms: {
+        Args: {
+          p_start_date: string;
+          p_frequency: string;
+          p_weekly_off: number;
+        };
+        Returns: {
+          activation_date: string;
+          expiry_date: string;
+          included_visits: number;
+          weekly_off_days: number;
+          eligible_service_days: number;
+          calendar_matches_entitlement: boolean;
+        }[];
+      };
+      get_monthly_package_pricing: {
+        Args: Record<string, never>;
+        Returns: {
+          frequency: string;
+          price_paise: number;
+          duration_days: number;
+          visit_count: number;
+          enabled: boolean;
+          version: number;
+          updated_at: string;
+          updated_by: string | null;
+        }[];
+      };
+      update_monthly_package_pricing: {
+        Args: {
+          p_frequency: string;
+          p_price_paise: number;
+          p_duration_days: number;
+          p_visit_count: number;
+          p_enabled: boolean;
+          p_expected_version: number;
+          p_admin_id: string;
+        };
+        Returns: {
+          frequency: string;
+          price_paise: number;
+          duration_days: number;
+          visit_count: number;
+          enabled: boolean;
+          version: number;
+          updated_at: string;
+          updated_by: string | null;
+        };
+      };
+      preview_monthly_package: {
+        Args: {
+          p_start_date: string;
+          p_frequency: string;
+          p_weekly_off: number;
+        };
+        Returns: {
+          activation_date: string;
+          expiry_date: string;
+          duration_days: number;
+          visit_count: number;
+          price_paise: number;
+          pricing_version: number;
+          weekly_off_dates: string[];
+          schedule_supported: boolean;
+        }[];
+      };
+      preview_monthly_package_occurrences: {
+        Args: {
+          p_start_date: string;
+          p_frequency: string;
+          p_weekly_off: number;
+          p_start_times: string[];
+          p_durations: number[];
+        };
+        Returns: {
+          service_date: string;
+          visit_slot: number;
+          start_time: string;
+          end_time: string;
+          duration_minutes: number;
+          pricing_version: number;
+        }[];
+      };
+      create_one_time_booking_with_quote: {
+        Args: {
+          p_request_id: string;
+          p_address_id: string;
+          p_service_date: string;
+          p_start_time: string;
+          p_assignment_mode: string;
+          p_cook_id: string | null;
+          p_selected_dish_ids: string[];
+          p_selected_extra_ids: string[];
+          p_party_size: number;
+          p_optional_duration_minutes: number | null;
+          p_expected_base_price: number;
+          p_expected_total: number;
+        };
+        Returns: string;
+      };
+      create_recurring_booking_with_duration: {
+        Args: {
+          p_address_id: string;
+          p_service_date: string | null;
+          p_subscription_start_date: string | null;
+          p_weekdays: number[] | null;
+          p_start_time: string;
+          p_assignment_mode: string;
+          p_cook_id: string | null;
+          p_selected_dish_ids: string[];
+          p_selected_extra_ids: string[];
+          p_party_size: number;
+          p_optional_duration_minutes: number | null;
+        };
+        Returns: string;
       };
       create_customer_booking_with_duration: {
         Args: {
@@ -1154,6 +1346,25 @@ export type Database = {
           p_end_time: string;
         };
         Returns: {
+          id: string;
+          display_name: string;
+          supported_cuisines: string[];
+          service_postal_codes: string[];
+          available_weekdays: number[];
+          available_from: string;
+          available_to: string;
+        }[];
+      };
+      find_available_cooks_for_occurrence: {
+        Args: {
+          p_booking_id: string;
+          p_occurrence_id: string;
+        };
+        Returns: {
+          occurrence_id: string;
+          service_date: string;
+          start_time: string;
+          duration_minutes: number;
           id: string;
           display_name: string;
           supported_cuisines: string[];

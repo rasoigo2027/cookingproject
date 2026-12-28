@@ -3,7 +3,9 @@ import { CalendarDays, ChefHat, MapPin, UserRound } from "lucide-react";
 import { PortalShell } from "@/components/portals/portal-shell";
 import {
   listAdminBookingsPage,
+  listAdminOccurrences,
   type AdminBooking,
+  type AdminOccurrence,
 } from "@/lib/database/admin-bookings";
 import { bookingMenuItemsSnapshotSchema } from "@/lib/validation/customer-booking";
 import {
@@ -14,6 +16,7 @@ import {
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { AdminOccurrenceReassignment } from "@/components/portals/admin-occurrence-reassignment";
+import { AdminOccurrenceAssignment } from "@/components/portals/admin-occurrence-assignment";
 
 const weekdayNames = [
   "",
@@ -61,10 +64,12 @@ function BookingCard({
   booking,
   cooks,
   audit,
+  occurrences,
 }: {
   booking: AdminBooking;
   cooks: Cook[];
   audit: AuditEntry[];
+  occurrences: AdminOccurrence[];
 }) {
   const selectedItems = bookingMenuItemsSnapshotSchema.parse(
     booking.selected_items,
@@ -156,6 +161,31 @@ function BookingCard({
             : "No menu items recorded"}
         </p>
       </div>
+      <section
+        className="border-border mt-5 border-t pt-4"
+        aria-label="Individual visits"
+      >
+        <h3 className="font-semibold">Individual visits</h3>
+        {occurrences.length === 0 ? (
+          <p className="text-muted-foreground mt-2 text-sm">
+            No individual visits are recorded for this booking.
+          </p>
+        ) : (
+          <div className="mt-3 grid gap-3">
+            {occurrences.map((occurrence) => (
+              <AdminOccurrenceAssignment
+                key={occurrence.id}
+                occurrence={occurrence}
+                assignedCook={
+                  cooks.find((cook) => cook.id === occurrence.assigned_cook_id)
+                    ?.display_name ?? null
+                }
+                bookingConfirmed={booking.status === "confirmed"}
+              />
+            ))}
+          </div>
+        )}
+      </section>
       {booking.schedule_type === "recurring" &&
         booking.status === "confirmed" && (
           <AdminOccurrenceReassignment
@@ -249,22 +279,29 @@ export async function AdminBookings({
   const recurringIds = bookings
     .filter((booking) => booking.schedule_type === "recurring")
     .map((booking) => booking.id);
-  const [cooksResult, auditResult] = recurringIds.length
-    ? await Promise.all([
-        admin
+  const [occurrencesResult, cooksResult, auditResult] = await Promise.all([
+    listAdminOccurrences(
+      admin,
+      bookings.map((booking) => booking.id),
+    ),
+    bookings.length
+      ? admin
           .from("cook_profiles")
           .select("id, display_name, is_active")
-          .order("display_name"),
-        admin
+          .order("display_name")
+      : Promise.resolve({ data: [] as Cook[], error: null }),
+    recurringIds.length
+      ? admin
           .from("booking_occurrence_assignment_audit")
           .select("*")
           .in("booking_id", recurringIds)
-          .order("created_at", { ascending: false }),
-      ])
-    : [
-        { data: [] as Cook[], error: null },
-        { data: [] as AuditEntry[], error: null },
-      ];
+          .order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] as AuditEntry[], error: null }),
+  ]);
+  if (occurrencesResult.error)
+    throw new Error("Unable to load individual visits.", {
+      cause: occurrencesResult.error,
+    });
   if (cooksResult.error)
     throw new Error("Unable to load cooks for reassignment.", {
       cause: cooksResult.error,
@@ -544,6 +581,9 @@ export async function AdminBookings({
                   <BookingCard
                     booking={booking}
                     cooks={cooksResult.data}
+                    occurrences={occurrencesResult.data.filter(
+                      (occurrence) => occurrence.booking_id === booking.id,
+                    )}
                     audit={auditResult.data.filter(
                       (entry) => entry.booking_id === booking.id,
                     )}

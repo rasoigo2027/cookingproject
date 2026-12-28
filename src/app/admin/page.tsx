@@ -43,6 +43,7 @@ export default async function AdminOverview() {
     admin
       .from("booking_visits")
       .select("id", { count: "exact", head: true })
+      .is("occurrence_id", null)
       .not("completed_at", "is", null),
     admin
       .from("cook_support_requests")

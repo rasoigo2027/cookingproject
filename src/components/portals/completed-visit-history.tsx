@@ -7,6 +7,7 @@ import {
   Users,
 } from "lucide-react";
 import type { CompletedVisitHistoryItem } from "@/lib/database/completed-visits";
+import { formatIndianRupees } from "@/lib/pricing";
 
 function formatServiceDate(date: string) {
   return new Intl.DateTimeFormat("en-IN", {
@@ -109,6 +110,13 @@ export function CompletedVisitHistory({
                     Finished {formatTimestamp(visit.completedAt)}
                   </p>
                 </div>
+                {visit.quotedPrice !== undefined && (
+                  <p className="text-muted-foreground mt-4 text-sm">
+                    {visit.quotedPrice === null
+                      ? "No confirmed service price was saved for this booking."
+                      : `Confirmed service price: ${formatIndianRupees(visit.quotedPrice)}`}
+                  </p>
+                )}
               </article>
             </li>
           ))}

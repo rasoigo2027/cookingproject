@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { requireLegacyVisit } from "@/lib/database/booking-visits";
 import { bookingMenuItemsSnapshotSchema } from "@/lib/validation/customer-booking";
 import type { Database, Json } from "@/types/database";
 
@@ -21,6 +22,7 @@ export type CompletedVisitHistoryItem = {
   cookName: string | null;
   customerName: string | null;
   menuItems: string[];
+  quotedPrice?: number | null;
 };
 
 const menuItemNames = (value: Json) =>
@@ -50,7 +52,7 @@ export async function listCookCompletedVisitsPage(
     return { data: null, count: null, error: result.error };
   }
 
-  const visits = result.data as VisitRow[];
+  const visits = (result.data as VisitRow[]).map(requireLegacyVisit);
   if (visits.length === 0) {
     return {
       data: [] as CompletedVisitHistoryItem[],
@@ -120,6 +122,7 @@ export async function listAdminCompletedVisitsPage(
         count: "exact",
       },
     )
+    .is("occurrence_id", null)
     .not("completed_at", "is", null)
     .order("completed_at", { ascending: false })
     .range(firstRow, firstRow + pageSize - 1);
@@ -128,7 +131,7 @@ export async function listAdminCompletedVisitsPage(
     return { data: null, count: null, error: result.error };
   }
 
-  const visits = result.data as VisitRow[];
+  const visits = (result.data as VisitRow[]).map(requireLegacyVisit);
   if (visits.length === 0) {
     return {
       data: [] as CompletedVisitHistoryItem[],

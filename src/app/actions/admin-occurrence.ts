@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAdminSession } from "@/lib/supabase/admin-session";
+import { listAvailableCooksForOccurrence } from "@/lib/database/occurrence-matcher";
 
 const reassignmentSchema = z.object({
   bookingId: z.uuid(),
@@ -11,16 +12,108 @@ const reassignmentSchema = z.object({
   reason: z.string().trim().min(1).max(500),
 });
 
+const assignmentSchema = reassignmentSchema.extend({
+  occurrenceId: z.uuid(),
+});
+
 export type OccurrenceReassignmentState = {
   status?: "success" | "error";
   message?: string;
 };
+
+export type OccurrenceCookMatches = {
+  status?: "success" | "error";
+  message?: string;
+  cooks?: { id: string; displayName: string }[];
+};
+
+export async function findOccurrenceCooks(
+  _previous: OccurrenceCookMatches,
+  formData: FormData,
+): Promise<OccurrenceCookMatches> {
+  const parsed = z
+    .object({ bookingId: z.uuid(), occurrenceId: z.uuid() })
+    .safeParse({
+      bookingId: formData.get("bookingId"),
+      occurrenceId: formData.get("occurrenceId"),
+    });
+  if (!parsed.success) {
+    await requireAdminSession();
+    return { status: "error", message: "This visit could not be found." };
+  }
+  const { data, error } = await listAvailableCooksForOccurrence(
+    parsed.data.bookingId,
+    parsed.data.occurrenceId,
+  );
+  if (error || !data) {
+    console.error("Unable to find occurrence cooks:", error);
+    return {
+      status: "error",
+      message: "Unable to check availability. Refresh and try again.",
+    };
+  }
+  return {
+    status: "success",
+    cooks: data.map(({ id, display_name }) => ({
+      id,
+      displayName: display_name,
+    })),
+    message:
+      data.length === 0
+        ? "No eligible cooks are available. Check coverage, documents, leave and travel, then try again."
+        : undefined,
+  };
+}
 
 export async function reassignOccurrence(
   _previous: OccurrenceReassignmentState,
   formData: FormData,
 ): Promise<OccurrenceReassignmentState> {
   const { admin, userId } = await requireAdminSession();
+  if (formData.has("occurrenceId")) {
+    const parsed = assignmentSchema.safeParse({
+      bookingId: formData.get("bookingId"),
+      occurrenceId: formData.get("occurrenceId"),
+      serviceDate: formData.get("serviceDate"),
+      cookId: formData.get("cookId"),
+      reason: formData.get("reason"),
+    });
+    if (!parsed.success) {
+      return {
+        status: "error",
+        message: "Choose a visit and cook, and provide a reason.",
+      };
+    }
+    const { error } = await admin.rpc("assign_booking_occurrence", {
+      p_booking_id: parsed.data.bookingId,
+      p_occurrence_id: parsed.data.occurrenceId,
+      p_service_date: parsed.data.serviceDate,
+      p_cook_id: parsed.data.cookId,
+      p_admin_id: userId,
+      p_reason: parsed.data.reason,
+    });
+    if (error) {
+      const messages = new Set([
+        "Occurrence not found or booking unavailable",
+        "The occurrence is already assigned or unavailable",
+        "Choose a future occurrence",
+        "The selected cook is not eligible or available",
+      ]);
+      if (!messages.has(error.message))
+        console.error("Unable to assign occurrence:", error);
+      return {
+        status: "error",
+        message: messages.has(error.message)
+          ? error.message
+          : "Unable to assign this visit. Refresh and try again.",
+      };
+    }
+    revalidatePath("/admin/bookings");
+    revalidatePath("/admin/subscriptions");
+    revalidatePath("/cook/schedule");
+    revalidatePath("/cook/dashboard");
+    return { status: "success", message: "Visit assigned." };
+  }
   const parsed = reassignmentSchema.safeParse({
     bookingId: formData.get("bookingId"),
     serviceDate: formData.get("serviceDate"),

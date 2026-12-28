@@ -11,7 +11,10 @@ vi.mock("@/lib/supabase/cook-session", () => ({
   requireCookSession: mocks.requireCookSession,
 }));
 
-import { markCookVisitArrived } from "@/app/actions/cook-visits";
+import {
+  markCookVisitArrived,
+  verifyCookBookingVisitOtp,
+} from "@/app/actions/cook-visits";
 
 function form(date = "2030-01-03") {
   const data = new FormData();
@@ -70,5 +73,19 @@ describe("markCookVisitArrived", () => {
       "Unable to record arrival",
     );
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("does not route occurrence-ID arrival or verification to legacy RPCs", async () => {
+    const request = form();
+    request.set("occurrenceId", "f7000000-0000-4000-8000-000000000006");
+    request.set("phase", "start");
+    request.set("otp", "123456");
+    expect(await markCookVisitArrived({}, request)).toMatchObject({
+      status: "error",
+    });
+    expect(await verifyCookBookingVisitOtp({}, request)).toMatchObject({
+      status: "error",
+    });
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 });

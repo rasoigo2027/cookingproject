@@ -35,6 +35,14 @@ where id = 'f1000000-0000-4000-8000-000000000008';
 insert into public.cook_documents (cook_id, kind, object_path, status)
 select 'f1000000-0000-4000-8000-000000000008', kind, 'travel-test/' || kind, 'approved'
 from unnest(array['identity','address','police','photo']) kind;
+insert into public.catalogue_meals (id, name, sort_order, is_active)
+values ('breakfast', 'Breakfast', 1, true);
+insert into public.catalogue_subcategories (id, meal_id, name, sort_order, is_active)
+values ('f1000000-0000-4000-8000-000000000012', 'breakfast', 'Travel dishes', 1, true);
+insert into public.catalogue_dishes (id, name, dietary_type, is_active)
+values ('f1000000-0000-4000-8000-000000000013', 'Travel Dish', 'vegetarian', true);
+insert into public.catalogue_meal_dishes (subcategory_id, dish_id, is_active)
+values ('f1000000-0000-4000-8000-000000000012', 'f1000000-0000-4000-8000-000000000013', true);
 insert into public.customer_bookings
  (id, customer_id, address_id, cook_id, cook_name, party_size, schedule_type, service_date, start_time, end_time, assignment_mode)
 values
@@ -49,10 +57,11 @@ select is((select count(*)::int from public.find_available_cooks(
  'f1000000-0000-4000-8000-000000000006', null, 'one_time',
  (now() at time zone 'Asia/Kolkata')::date + 10, null, null, '10:30','11:30')), 0,
  'unknown travel time rejects a candidate');
-select throws_ok($$ select public.create_customer_booking_with_menu_and_party_size(
- 'f1000000-0000-4000-8000-000000000006', 'one_time',
- (now() at time zone 'Asia/Kolkata')::date + 10, null, null, '10:30', 'auto',
- null, array[]::uuid[], array[]::uuid[], 2::smallint) $$,
+select throws_ok($$ select public.create_one_time_booking_with_quote(
+ 'f1000000-0000-4000-8000-000000000014', 'f1000000-0000-4000-8000-000000000006',
+ (now() at time zone 'Asia/Kolkata')::date + 10, '10:30', 'auto',
+ null, array['f1000000-0000-4000-8000-000000000013']::uuid[], array[]::uuid[],
+ 2::smallint, null, 119, 119) $$,
  'P0001', 'No cook is available for the selected address and timing', 'automatic assignment rejects unknown travel');
 
 reset role;
@@ -100,10 +109,12 @@ select is((select count(*)::int from public.find_available_cooks(
  (now() at time zone 'Asia/Kolkata')::date + 10, null, null, '10:30','11:30')), 0,
  'a configured forward route does not imply a same-locality or reverse route');
 
-create temporary table travel_created as select public.create_customer_booking_with_menu_and_party_size(
- 'f1000000-0000-4000-8000-000000000006', 'one_time',
- (now() at time zone 'Asia/Kolkata')::date + 10, null, null, '10:30', 'choose',
- 'f1000000-0000-4000-8000-000000000008', array[]::uuid[], array[]::uuid[], 2::smallint) as id;
+create temporary table travel_created as select public.create_one_time_booking_with_quote(
+ 'f1000000-0000-4000-8000-000000000015', 'f1000000-0000-4000-8000-000000000006',
+ (now() at time zone 'Asia/Kolkata')::date + 10, '10:30', 'choose',
+ 'f1000000-0000-4000-8000-000000000008',
+ array['f1000000-0000-4000-8000-000000000013']::uuid[], array[]::uuid[],
+ 2::smallint, null, 119, 119) as id;
 select is((select count(*)::int from travel_created), 1, 'a customer booking is accepted when travel fits');
 select is(public.reschedule_customer_booking((select id from travel_created),
  'one_time', (now() at time zone 'Asia/Kolkata')::date + 10, null, null, '10:30', 'keep', null),
@@ -143,10 +154,12 @@ select public.update_service_duration_options(array[105]::smallint[], 'f1000000-
 reset role;
 set local role authenticated;
 create temporary table selected_travel_booking as
-select public.create_customer_booking_with_duration(
- 'f1000000-0000-4000-8000-000000000006', 'one_time',
- (now() at time zone 'Asia/Kolkata')::date + 15, null, null, '09:30', 'choose',
- 'f1000000-0000-4000-8000-000000000008', array[]::uuid[], array[]::uuid[], 2::smallint, 105::smallint) as id;
+select public.create_one_time_booking_with_quote(
+ 'f1000000-0000-4000-8000-000000000016', 'f1000000-0000-4000-8000-000000000006',
+ (now() at time zone 'Asia/Kolkata')::date + 15, '09:30', 'choose',
+ 'f1000000-0000-4000-8000-000000000008',
+ array['f1000000-0000-4000-8000-000000000013']::uuid[], array[]::uuid[],
+ 2::smallint, 105::smallint, 119, 208) as id;
 select is((select service_duration_minutes from public.customer_bookings where id = (select id from selected_travel_booking)),
  105, 'the created booking stores the selected 105-minute service interval');
 select is(public.reschedule_customer_booking((select id from selected_travel_booking),

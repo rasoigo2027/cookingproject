@@ -83,6 +83,10 @@ describe("admin workforce view", () => {
     expect(html).toContain("Customer bookings also");
     expect(html).toContain("require matching locality and PIN coverage");
     expect(html).toContain("Insufficient data");
+    expect(html).toContain("Peak simultaneous visits");
+    expect(html).toContain(
+      "occurrence-based reservations are not yet supported",
+    );
     expect(html).toContain("Projected demand");
     expect(html).toContain("20%");
     expect(html).toContain("Breakfast and lunch");
