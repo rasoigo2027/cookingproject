@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { AdminCustomers } from "@/components/portals/admin-customers";
 import { AdminBookings } from "@/components/portals/admin-bookings";
@@ -11,6 +12,7 @@ import { AdminRisePricing } from "@/components/portals/admin-rise-pricing";
 import { AdminRecordPayout } from "@/components/portals/admin-record-payout";
 import { AdminHistoricalReconciliation } from "@/components/portals/admin-historical-reconciliation";
 import { AdminOccurrencePayoutReview } from "@/components/portals/admin-occurrence-payout-review";
+import { AdminCustomerCollections } from "@/components/portals/admin-customer-collections";
 import { AdminServiceAreas } from "@/components/portals/admin-service-areas";
 import { AdminSupportRequests } from "@/components/portals/admin-support-requests";
 import { AdminCompletedVisits } from "@/components/portals/admin-completed-visits";
@@ -140,7 +142,16 @@ export default async function AdminSection({
     const occurrencePage = Number.isSafeInteger(rawOccurrencePage) && rawOccurrencePage > 0
       ? Math.min(rawOccurrencePage, 100000)
       : 1;
-    const [settingResult, cooksResult, visitsResult, historicalResult, occurrenceResult, reconciliationResult] =
+    const rawCollectionPage = Number(paymentParams.collectionPage);
+    const collectionPage = Number.isSafeInteger(rawCollectionPage) && rawCollectionPage > 0
+      ? Math.min(rawCollectionPage, 100000) : 1;
+    const rawClaimPage = Number(paymentParams.claimPage);
+    const claimPage = Number.isSafeInteger(rawClaimPage) && rawClaimPage > 0
+      ? Math.min(rawClaimPage, 100000) : 1;
+    const rawBreakdownPage = Number(paymentParams.breakdownPage);
+    const breakdownPage = Number.isSafeInteger(rawBreakdownPage) && rawBreakdownPage > 0
+      ? Math.min(rawBreakdownPage, 100000) : 1;
+    const [settingResult, cooksResult, visitsResult, historicalResult, occurrenceResult, reconciliationResult, collectionResult, claimResult, breakdownResult] =
       await Promise.all([
         admin
           .from("platform_settings")
@@ -161,6 +172,12 @@ export default async function AdminSection({
           .order("occurrence_id")
           .range((occurrencePage - 1) * 20, occurrencePage * 20 - 1),
         admin.rpc("admin_occurrence_payout_reconciliation"),
+        admin.rpc("admin_manual_customer_collections", {}, { count: "exact" })
+          .range((collectionPage - 1) * 20, collectionPage * 20 - 1),
+        admin.rpc("admin_pending_customer_collection_claims", {}, { count: "exact" })
+          .range((claimPage - 1) * 20, claimPage * 20 - 1),
+        admin.rpc("admin_quote_breakdown_observations", {}, { count: "exact" })
+          .range((breakdownPage - 1) * 20, breakdownPage * 20 - 1),
       ]);
     const { data, error } = settingResult;
     if (error) {
@@ -186,13 +203,75 @@ export default async function AdminSection({
         cause: occurrenceResult.error ?? reconciliationResult.error,
       });
     }
+    if (collectionResult.error || claimResult.error || breakdownResult.error) {
+      throw new Error("Unable to load customer collections.", {
+        cause: collectionResult.error ?? claimResult.error ?? breakdownResult.error,
+      });
+    }
+    const occurrenceIds = occurrenceResult.data.map((occurrence) => occurrence.occurrence_id);
+    const collectionIds = collectionResult.data.map((collection) => collection.id);
+    const [blockerResult, allocationResult] = await Promise.all([
+      occurrenceIds.length
+        ? admin.rpc("admin_occurrence_financial_blockers").in("occurrence_id", occurrenceIds)
+        : Promise.resolve({ data: [], error: null }),
+      collectionIds.length
+        ? admin.rpc("admin_occurrence_receipt_allocations", {}, { count: "exact" })
+          .in("collection_id", collectionIds).range(0, 999)
+        : Promise.resolve({ data: [], error: null, count: 0 }),
+    ]);
+    if (blockerResult.error) {
+      throw new Error("Unable to load individual visit financial blockers.", {
+        cause: blockerResult.error,
+      });
+    }
+    if (allocationResult.error || (allocationResult.count ?? 0) > allocationResult.data.length) {
+      throw new Error("Unable to load complete receipt allocation history.", {
+        cause: allocationResult.error,
+      });
+    }
 
     return (
       <PortalShell kind="admin" section="payments">
+        <AdminCustomerCollections
+          collections={collectionResult.data.map((collection) => ({
+            ...collection,
+            reviewRequestId: randomUUID(),
+            allocationRequestId: randomUUID(),
+          }))}
+          allocations={allocationResult.data.map((allocation) => ({
+            ...allocation,
+            releaseRequestId: randomUUID(),
+          }))}
+          claims={claimResult.data}
+          requestId={randomUUID()}
+          breakdowns={breakdownResult.data}
+          breakdownRequestId={randomUUID()}
+        />
+        {(breakdownResult.count ?? 0) > 20 && (
+          <nav aria-label="Quote breakdown pages" className="mt-4 flex gap-4 text-sm">
+            {breakdownPage > 1 && <Link href={`/admin/payments?breakdownPage=${breakdownPage - 1}`} className="text-primary underline">Previous breakdowns</Link>}
+            <span>Breakdowns page {breakdownPage} of {Math.ceil((breakdownResult.count ?? 0) / 20)}</span>
+            {breakdownPage * 20 < (breakdownResult.count ?? 0) && <Link href={`/admin/payments?breakdownPage=${breakdownPage + 1}`} className="text-primary underline">Next breakdowns</Link>}
+          </nav>
+        )}
+        {(collectionResult.count ?? 0) > 20 && (
+          <nav aria-label="Customer collection pages" className="mt-4 flex gap-4 text-sm">
+            {collectionPage > 1 && <Link href={`/admin/payments?collectionPage=${collectionPage - 1}`} className="text-primary underline">Previous collections</Link>}
+            <span>Collections page {collectionPage} of {Math.ceil((collectionResult.count ?? 0) / 20)}</span>
+            {collectionPage * 20 < (collectionResult.count ?? 0) && <Link href={`/admin/payments?collectionPage=${collectionPage + 1}`} className="text-primary underline">Next collections</Link>}
+          </nav>
+        )}
+        {(claimResult.count ?? 0) > 20 && (
+          <nav aria-label="Customer claim pages" className="mt-4 flex gap-4 text-sm">
+            {claimPage > 1 && <Link href={`/admin/payments?claimPage=${claimPage - 1}`} className="text-primary underline">Previous claims</Link>}
+            <span>Claims page {claimPage} of {Math.ceil((claimResult.count ?? 0) / 20)}</span>
+            {claimPage * 20 < (claimResult.count ?? 0) && <Link href={`/admin/payments?claimPage=${claimPage + 1}`} className="text-primary underline">Next claims</Link>}
+          </nav>
+        )}
         <p className="text-muted-foreground mt-8 max-w-2xl leading-relaxed">
-          Configure the share of completed visit value paid to assigned cooks.
-          This changes future earnings calculations; no settlement is processed
-          yet.
+          Legacy earnings estimates use the current percentage setting.
+          Individual visits use their accepted compensation terms; recording
+          an offline payout does not transfer money.
         </p>
         <div className="grid gap-6 xl:grid-cols-2">
           <AdminPayoutSettings initialPercentage={Number(data.numeric_value)} />
@@ -210,6 +289,7 @@ export default async function AdminSection({
           counts={reconciliationResult.data}
           page={occurrencePage}
           total={occurrenceResult.count ?? 0}
+          blockers={blockerResult.data}
         />
         {(historicalResult.count ?? 0) > 20 && (
           <nav

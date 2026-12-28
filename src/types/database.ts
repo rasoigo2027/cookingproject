@@ -421,6 +421,10 @@ export type Database = {
           visit_count: number;
           charges: Json;
           total: number;
+          tax_amount_paise: number | null;
+          customer_discount_paise: number | null;
+          rasoigo_subsidy_paise: number | null;
+          financial_breakdown_verified: boolean;
           created_at: string;
           confirmed_at: string;
         };
@@ -935,6 +939,144 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      admin_record_quote_breakdown_observation: {
+        Args: {
+          p_request_id: string;
+          p_booking_id: string;
+          p_tax_paise: number;
+          p_discount_paise: number;
+          p_subsidy_paise: number;
+          p_source_note: string;
+          p_actor: string;
+        };
+        Returns: string;
+      };
+      admin_quote_breakdown_observations: {
+        Args: Record<string, never>;
+        Returns: {
+          id: string;
+          booking_id: string;
+          quoted_total_paise: number;
+          claimed_tax_paise: number;
+          claimed_discount_paise: number;
+          claimed_rasoigo_subsidy_paise: number;
+          source_note: string;
+          actor_id: string;
+          created_at: string;
+        }[];
+      };
+      admin_allocate_occurrence_receipt: {
+        Args: {
+          p_request_id: string;
+          p_collection_id: string;
+          p_occurrence_id: string;
+          p_amount_paise: number;
+          p_reason: string;
+          p_actor: string;
+        };
+        Returns: string;
+      };
+      admin_release_occurrence_receipt: {
+        Args: {
+          p_request_id: string;
+          p_allocation_id: string;
+          p_amount_paise: number;
+          p_reason: string;
+          p_actor: string;
+        };
+        Returns: string;
+      };
+      admin_occurrence_receipt_allocations: {
+        Args: Record<string, never>;
+        Returns: {
+          allocation_id: string;
+          collection_id: string;
+          booking_id: string;
+          occurrence_id: string;
+          amount_paise: number;
+          released_paise: number;
+          source_disputed: boolean;
+          reason: string;
+          actor_id: string;
+          created_at: string;
+          release_history: Json;
+        }[];
+      };
+      my_occurrence_cancellation_earnings_review: {
+        Args: Record<string, never>;
+        Returns: { occurrence_id: string; service_date: string }[];
+      };
+      admin_record_manual_customer_collection: {
+        Args: {
+          p_request_id: string;
+          p_booking_id: string;
+          p_amount_paise: number;
+          p_payment_method: "upi" | "bank_transfer";
+          p_transaction_reference: string;
+          p_received_at: string;
+          p_notes: string;
+          p_actor: string;
+        };
+        Returns: string;
+      };
+      admin_review_manual_customer_collection: {
+        Args: {
+          p_request_id: string;
+          p_collection_id: string;
+          p_action: "verified" | "rejected" | "refund" | "reversed";
+          p_amount_paise: number | null;
+          p_refund_reference: string | null;
+          p_reason: string;
+          p_bank_review_attested: boolean;
+          p_post_payout_reviewed: boolean;
+          p_actor: string;
+        };
+        Returns: string;
+      };
+      admin_manual_customer_collections: {
+        Args: Record<string, never>;
+        Returns: {
+          id: string;
+          booking_id: string;
+          customer_id: string;
+          customer_name: string | null;
+          amount_paise: number;
+          payment_method: "upi" | "bank_transfer";
+          transaction_reference: string;
+          received_at: string;
+          notes: string;
+          recorded_by: string;
+          created_at: string;
+          collection_status: "pending" | "verified" | "rejected" | "reversed";
+          refunded_paise: number;
+          reversed_paise: number;
+          history: Json;
+          occurrence_ids: string[];
+        }[];
+      };
+      admin_pending_customer_collection_claims: {
+        Args: Record<string, never>;
+        Returns: {
+          id: string;
+          booking_id: string;
+          customer_id: string;
+          provider: string;
+          provider_event_id: string;
+          provider_transaction_id: string;
+          claimed_status: string;
+          amount_paise: number;
+          recorded_at: string;
+        }[];
+      };
+      admin_occurrence_financial_blockers: {
+        Args: Record<string, never>;
+        Returns: {
+          occurrence_id: string;
+          booking_id: string;
+          entry_type: "completed_service" | "customer_cancellation";
+          blocker: string;
+        }[];
+      };
       admin_legacy_recurring_occurrence_exceptions: {
         Args: Record<string, never>;
         Returns: Database["public"]["Tables"]["recurring_occurrence_exceptions"]["Row"][];

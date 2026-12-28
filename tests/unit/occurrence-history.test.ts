@@ -116,6 +116,12 @@ describe("occurrence visit history", () => {
           },
         ],
         counts: [{ classification: "legacy_occurrence_overlap", total: 1 }],
+        blockers: [{
+          occurrence_id: "occurrence-1",
+          booking_id: "booking-1",
+          entry_type: "completed_service",
+          blocker: "verified_service_value_and_collection_allocation_unavailable",
+        }],
         page: 1,
         total: 2,
       }),
@@ -123,6 +129,7 @@ describe("occurrence visit history", () => {
     expect(html).toContain("Blocked: assignment and financial review");
     expect(html).toContain("Payout recorded");
     expect(html).toContain("Possible legacy and individual-visit overlaps");
+    expect(html).toContain("Service value and receipt allocation need verification");
     expect(html).not.toContain("₹");
   });
 });

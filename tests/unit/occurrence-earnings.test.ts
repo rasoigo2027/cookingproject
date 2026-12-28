@@ -73,21 +73,45 @@ function setup(userId: "original" | "replacement", occurrenceBacked = false) {
           eq: () => ({
             order: () => ({
               order: () => ({
-                range: () => Promise.resolve({
+                range: () =>
+                  Promise.resolve({
+                    data: occurrenceBacked
+                      ? [
+                          {
+                            occurrence_id: "visit-1",
+                            booking_id: booking.id,
+                            service_date: "2020-01-06",
+                            execution_status: "completed",
+                            review_state: "blocked_compensation_policy",
+                            payout_id: null,
+                          },
+                        ]
+                      : [],
+                    count: occurrenceBacked ? 1 : 0,
+                    error: null,
+                  }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (name === "my_occurrence_cancellation_earnings_review") {
+        return {
+          order: () => ({
+            order: () => ({
+              range: () =>
+                Promise.resolve({
                   data: occurrenceBacked
-                    ? [{
-                        occurrence_id: "visit-1",
-                        booking_id: booking.id,
-                        service_date: "2020-01-06",
-                        execution_status: "completed",
-                        review_state: "blocked_compensation_policy",
-                        payout_id: null,
-                      }]
+                    ? [
+                        {
+                          occurrence_id: "cancel-1",
+                          service_date: "2020-01-07",
+                        },
+                      ]
                     : [],
                   count: occurrenceBacked ? 1 : 0,
                   error: null,
                 }),
-              }),
             }),
           }),
         };
@@ -185,6 +209,11 @@ describe("reassigned occurrence earnings", () => {
     const html = renderToStaticMarkup(await CookEarnings());
     expect(html).toContain("Individual visit visit-1");
     expect(html).toContain("Awaiting financial source review");
+    expect(html).toContain("Cancellation compensation");
+    expect(html).toContain("Individual visit cancel-1");
+    expect(html).toContain(
+      "Blocked: advance and financial breakdown need review.",
+    );
     expect(html).not.toContain("₹650");
   });
 });

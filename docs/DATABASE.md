@@ -54,6 +54,45 @@ New offline legacy payout records require an administrator's confirmation that
 the transfer completed and a reference; existing payout records are unchanged.
 This confirmation is an admin attestation, not a bank integration.
 
+There is no customer payment-provider confirmation or promotion-funding
+integration. `customer_financial_event_claims` and `booking_discount_claims`
+are append-only, unverified-only schemas: neither authenticated users nor the
+service role can insert them, and a claimed success is not a verified
+collection or funded subsidy. No claim contributes to accrued or payable
+earnings. `admin_occurrence_financial_blockers` reports missing verification
+dependencies for blocked ledger entries; it is service-role-only. A future
+provider integration must establish trusted event verification, idempotency,
+refund handling and funding evidence before enabling writes or settlement.
+
+Manual customer collections are recorded as pending against an existing booking;
+the customer is derived from the booking. An authorized admin must attest to
+checking the actual bank transaction before verifying a receipt. A reference,
+customer claim or screenshot alone is not proof. Reviews, refunds and recording
+reversals are immutable events with an actor and reason; refund recording
+requires confirmation of the actual bank transaction, and post-payout changes
+require explicit review. Every refund or reversal requires payout-history review
+because older payout records may not be linked to visits. These records do not transfer money or change legacy
+payouts. Occurrence earnings remain blocked because verified tax/discount
+components and per-occurrence receipt allocation are not yet established.
+
+Admins can record provisional gross-receipt references, in paise, against
+explicitly identified occurrences of a matching one-time quote. These are
+not verified eligible-service allocations, revenue or earnings; their eligible
+service cap is unknown. Database locks and immutable reference and release
+events enforce only receipt and gross quote caps. Refunds or reversals can leave
+a reference above the remaining receipt; the admin view flags that discrepancy
+and requires an audited release rather than changing history automatically.
+Recurring and monthly bookings are blocked from this provisional path.
+
+Quotes now have nullable tax, customer-discount and RasoiGo-subsidy fields,
+which the current checkout does not populate or verify. Null means unknown,
+not zero; the verification flag cannot yet be set. Admins may append explicitly
+unverified source reports for new one-time quotes created after the capture
+cutover; these do not alter the quote or establish subsidy funding. A trusted
+breakdown and subsidy source, allocation-to-earnings posting and refund
+reconciliation are still required before completed or cancelled occurrence
+earnings can accrue.
+
 Admin pages use a server-only service-role client. Explicit `SELECT` grants
 allow it to read customer profiles, addresses, bookings, cook profiles, and
 service areas; these grants do not change anonymous or authenticated access.

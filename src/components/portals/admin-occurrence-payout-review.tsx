@@ -5,6 +5,8 @@ type Review =
   Database["public"]["Functions"]["admin_occurrence_payout_review"]["Returns"][number];
 type Count =
   Database["public"]["Functions"]["admin_occurrence_payout_reconciliation"]["Returns"][number];
+type Blocker =
+  Database["public"]["Functions"]["admin_occurrence_financial_blockers"]["Returns"][number];
 
 const reviewLabels: Record<string, string> = {
   paid: "Payout recorded",
@@ -28,16 +30,27 @@ const countLabels: Record<string, string> = {
   payout_without_visit_link: "Recorded payouts without visit links",
 };
 
+const blockerLabels: Record<string, string> = {
+  verified_service_value_and_collection_allocation_unavailable:
+    "Service value and receipt allocation need verification",
+  discount_funding_verification_not_configured: "Discount funding cannot yet be verified",
+  confirmed_price_snapshot_missing: "Confirmed price snapshot missing",
+  advance_collection_not_allocated: "Cancellation compensation: advance not allocated",
+  verified_collection_missing: "No verified collection remains",
+};
+
 export function AdminOccurrencePayoutReview({
   rows,
   counts,
   page,
   total,
+  blockers = [],
 }: {
   rows: Review[];
   counts: Count[];
   page: number;
   total: number;
+  blockers?: Blocker[];
 }) {
   return (
     <section className="mt-8" aria-labelledby="occurrence-payout-review">
@@ -83,6 +96,13 @@ export function AdminOccurrencePayoutReview({
                 {row.cook_id ? ` · Cook ${row.cook_id}` : " · No cook recorded"}
                 {row.payout_id ? ` · Payout ${row.payout_id}` : ""}
               </p>
+              {blockers.some((blocker) => blocker.occurrence_id === row.occurrence_id) && (
+                <ul className="mt-2 list-inside list-disc">
+                  {blockers.filter((blocker) => blocker.occurrence_id === row.occurrence_id).map((blocker) => (
+                    <li key={blocker.blocker}>{blockerLabels[blocker.blocker] ?? "Financial review required"}</li>
+                  ))}
+                </ul>
+              )}
             </li>
           ))}
         </ol>

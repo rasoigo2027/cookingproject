@@ -42,8 +42,19 @@ describe("cook payout history", () => {
             eq: () => ({
               order: () => ({
                 order: () => ({
-                  range: () => Promise.resolve({ data: [], count: 0, error: null }),
+                  range: () =>
+                    Promise.resolve({ data: [], count: 0, error: null }),
                 }),
+              }),
+            }),
+          };
+        }
+        if (name === "my_occurrence_cancellation_earnings_review") {
+          return {
+            order: () => ({
+              order: () => ({
+                range: () =>
+                  Promise.resolve({ data: [], count: 0, error: null }),
               }),
             }),
           };

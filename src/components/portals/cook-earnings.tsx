@@ -22,6 +22,7 @@ export async function CookEarnings() {
     basePrices,
     occurrenceBookingsResult,
     occurrenceEarningsResult,
+    cancellationEarningsResult,
   ] = await Promise.all([
     admin
       .from("platform_settings")
@@ -54,6 +55,11 @@ export async function CookEarnings() {
     supabase
       .rpc("my_occurrence_earnings_review", {}, { count: "exact" })
       .eq("execution_status", "completed")
+      .order("service_date", { ascending: false })
+      .order("occurrence_id")
+      .range(0, 19),
+    supabase
+      .rpc("my_occurrence_cancellation_earnings_review", {}, { count: "exact" })
       .order("service_date", { ascending: false })
       .order("occurrence_id")
       .range(0, 19),
@@ -92,6 +98,11 @@ export async function CookEarnings() {
   if (occurrenceEarningsResult.error) {
     throw new Error("Unable to load individual visit earnings review.", {
       cause: occurrenceEarningsResult.error,
+    });
+  }
+  if (cancellationEarningsResult.error) {
+    throw new Error("Unable to load cancellation compensation review.", {
+      cause: cancellationEarningsResult.error,
     });
   }
   const occurrenceBookingIds = new Set(
@@ -218,7 +229,7 @@ export async function CookEarnings() {
                     timeZone: "Asia/Kolkata",
                   }).format(new Date(`${visit.service_date}T00:00:00+05:30`))}
                 </p>
-                <p className="text-muted-foreground mt-1 break-all text-sm">
+                <p className="text-muted-foreground mt-1 text-sm break-all">
                   Individual visit {visit.occurrence_id}
                 </p>
                 <p className="mt-2 text-sm">
@@ -238,6 +249,45 @@ export async function CookEarnings() {
         {(occurrenceEarningsResult.count ?? 0) > 20 && (
           <p className="text-muted-foreground mt-3 text-sm">
             Showing the 20 most recent completed individual visits.
+          </p>
+        )}
+      </section>
+
+      <section className="mt-8" aria-labelledby="cancellation-earnings-heading">
+        <h2 id="cancellation-earnings-heading" className="font-serif text-2xl">
+          Cancellation compensation
+        </h2>
+        <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
+          Confirmed-arrival cancellations are reviewed separately. No amount is
+          payable until the advance and financial breakdown are verified.
+        </p>
+        {cancellationEarningsResult.data.length === 0 ? (
+          <p className="border-border bg-card text-muted-foreground mt-4 rounded-2xl border border-dashed p-6">
+            No cancellation compensation is awaiting review.
+          </p>
+        ) : (
+          <ol className="divide-border border-border mt-4 divide-y rounded-2xl border">
+            {cancellationEarningsResult.data.map((visit) => (
+              <li key={visit.occurrence_id} className="p-5">
+                <p className="font-semibold">
+                  {new Intl.DateTimeFormat("en-IN", {
+                    dateStyle: "medium",
+                    timeZone: "Asia/Kolkata",
+                  }).format(new Date(`${visit.service_date}T00:00:00+05:30`))}
+                </p>
+                <p className="text-muted-foreground mt-1 text-sm break-all">
+                  Individual visit {visit.occurrence_id}
+                </p>
+                <p className="mt-2 text-sm">
+                  Blocked: advance and financial breakdown need review.
+                </p>
+              </li>
+            ))}
+          </ol>
+        )}
+        {(cancellationEarningsResult.count ?? 0) > 20 && (
+          <p className="text-muted-foreground mt-3 text-sm">
+            Showing the 20 most recent cancellations awaiting review.
           </p>
         )}
       </section>
