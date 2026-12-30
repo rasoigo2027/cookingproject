@@ -8,6 +8,10 @@ insert into auth.users (id, email, raw_user_meta_data) values
  ('a2000000-0000-4000-8000-000000000002', 'payout-cook@example.test', '{}'),
  ('a2000000-0000-4000-8000-000000000003', 'payout-admin@example.test', '{}'),
  ('a2000000-0000-4000-8000-000000000004', 'payout-other-cook@example.test', '{}');
+select public.admin_change_financial_approval(
+ 'd18a0000-0000-4000-8000-000000000020', 'approve', 0, '2020-01-01 00:00+00',
+ 'Synthetic approver', 'Rollback-only test evidence', 'Synthetic test approval',
+ 'a2000000-0000-4000-8000-000000000003');
 insert into public.customer_addresses (id, user_id, label, address_line_1, city, state, postal_code)
 values ('a2000000-0000-4000-8000-000000000005','a2000000-0000-4000-8000-000000000001',
  'Home','1 Test Street','Pune','Maharashtra','411001');

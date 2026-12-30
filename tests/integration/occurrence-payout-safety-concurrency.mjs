@@ -54,6 +54,7 @@ test("legacy payout races serialize and blocked occurrence payouts never create 
   ], { encoding: "utf8" });
   assert.equal(identity.status, 0);
   assert.equal(identity.stdout.trim(), "rasoigo_frontend_disposable_60f7");
+  assert.equal(query("select status || ':' || revision from public.financial_approval_control"), "NOT_APPROVED:0");
   assert.equal(query(`select count(*) from auth.users where id in ('${customer}','${cook}','${admin}')`), "0");
   assert.equal(query(`select count(*) from public.customer_bookings where id in ('${legacyBooking}','${booking}')`), "0");
   assert.equal(query(`select count(*) from public.booking_occurrences where id='${occurrence}'`), "0");
@@ -67,6 +68,9 @@ test("legacy payout races serialize and blocked occurrence payouts never create 
         ('${customer}','task16-race-customer@example.test','{"account_type":"customer","full_name":"Test"}'),
         ('${cook}','task16-race-cook@example.test','{}'),
         ('${admin}','task16-race-admin@example.test','{}');
+      select public.admin_change_financial_approval(
+        'd1610000-0000-4000-8000-000000000099','approve',0,'2020-01-01 00:00+00',
+        'Synthetic approver','Synthetic test evidence','Synthetic test approval','${admin}');
       insert into public.customer_addresses (id,user_id,label,address_line_1,city,state,postal_code)
       values ('${address}','${customer}','Home','Test street','Pune','Maharashtra','411001');
       insert into public.cook_profiles
@@ -122,12 +126,21 @@ test("legacy payout races serialize and blocked occurrence payouts never create 
   } finally {
     if (inserted) query(`
       begin;
+      set local session_replication_role = replica;
+      do $$ begin
+        perform 1 from public.financial_approval_control where id for update;
+        if not exists (select 1 from public.financial_approval_control where id and status='APPROVED' and revision=1)
+          or not exists (select 1 from public.financial_approval_events where request_id='d1610000-0000-4000-8000-000000000099' and actor_id='${admin}')
+        then raise exception 'Synthetic approval changed; refusing fixture cleanup'; end if;
+      end $$;
+      update public.financial_approval_control set status='NOT_APPROVED', effective_at=null, revision=0
+        where id and status='APPROVED' and revision=1 and exists (
+          select 1 from public.financial_approval_events where request_id='d1610000-0000-4000-8000-000000000099' and actor_id='${admin}');
+      delete from public.financial_approval_events where actor_id='${admin}';
       delete from public.cook_payout_visits where visit_id='${legacyVisit}';
       delete from public.cook_payouts where cook_id='${cook}' and period_label='Task16 race';
       delete from public.booking_visits where id in ('${legacyVisit}','${visit}');
-      alter table public.booking_occurrence_assignment_events disable trigger occurrence_assignment_events_immutable;
       delete from public.booking_occurrence_assignment_events where occurrence_id='${occurrence}';
-      alter table public.booking_occurrence_assignment_events enable trigger occurrence_assignment_events_immutable;
       delete from public.booking_occurrences where id='${occurrence}';
       delete from public.customer_bookings where id in ('${legacyBooking}','${booking}');
       delete from public.customer_addresses where id='${address}';

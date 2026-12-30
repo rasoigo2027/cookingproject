@@ -15,6 +15,10 @@ const environmentSchema = z.object({
     (value) => (value === "" ? undefined : value),
     z.string().optional(),
   ),
+  FINANCIAL_APPROVER_EMAILS: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().optional(),
+  ),
   EMAIL_OTP_ENABLED: z.preprocess(
     (value) => (value === "" ? undefined : value),
     z.enum(["true", "false"]).optional(),

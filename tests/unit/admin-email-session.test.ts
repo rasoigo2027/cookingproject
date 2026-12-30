@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createClientMock, createAdminClientMock, redirectMock } = vi.hoisted(
+const { createClientMock, createAdminClientMock, redirectMock, approvers } = vi.hoisted(
   () => ({
     createClientMock: vi.fn(),
     createAdminClientMock: vi.fn(),
     redirectMock: vi.fn((url: string): never => {
       throw new Error(url);
     }),
+    approvers: { value: undefined as string | undefined },
   }),
 );
 
@@ -16,13 +17,20 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: createAdminClientMock,
 }));
 vi.mock("@/lib/validation/environment", () => ({
-  validateEnvironment: () => ({ ADMIN_EMAILS: "admin@example.test" }),
+  validateEnvironment: () => ({
+    ADMIN_EMAILS: "admin@example.test",
+    FINANCIAL_APPROVER_EMAILS: approvers.value,
+  }),
 }));
 
-import { requireAdminSession } from "@/lib/supabase/admin-session";
+import {
+  isFinancialApproverEmail,
+  requireAdminSession,
+} from "@/lib/supabase/admin-session";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  approvers.value = undefined;
 });
 
 describe("admin email session", () => {
@@ -57,7 +65,21 @@ describe("admin email session", () => {
         }),
       },
     });
-    expect(await requireAdminSession()).toMatchObject({ userId: "admin-id" });
+    expect(await requireAdminSession()).toMatchObject({
+      userId: "admin-id",
+      verifiedEmail: "admin@example.test",
+    });
     expect(createAdminClientMock).toHaveBeenCalledOnce();
+  });
+
+  it("does not grant financial approval authority from the admin allowlist", () => {
+    expect(isFinancialApproverEmail("admin@example.test")).toBe(false);
+  });
+
+  it("uses only the separately configured approver list", () => {
+    approvers.value = " APPROVER@example.test, other@example.test ";
+    expect(isFinancialApproverEmail("approver@example.test")).toBe(true);
+    expect(isFinancialApproverEmail("admin@example.test")).toBe(false);
+    expect(isFinancialApproverEmail(null)).toBe(false);
   });
 });

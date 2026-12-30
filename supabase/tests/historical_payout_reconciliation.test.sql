@@ -7,6 +7,10 @@ insert into auth.users (id, email, raw_user_meta_data) values
  ('b2000000-0000-4000-8000-000000000001', 'reconcile-customer@example.test', '{"account_type":"customer","full_name":"Customer"}'),
  ('b2000000-0000-4000-8000-000000000002', 'reconcile-cook@example.test', '{}'),
  ('b2000000-0000-4000-8000-000000000003', 'reconcile-admin@example.test', '{}');
+select public.admin_change_financial_approval(
+ 'd18a0000-0000-4000-8000-000000000020', 'approve', 0, '2020-01-01 00:00+00',
+ 'Synthetic approver', 'Rollback-only test evidence', 'Synthetic test approval',
+ 'b2000000-0000-4000-8000-000000000003');
 insert into public.customer_addresses (id, user_id, label, address_line_1, city, state, postal_code)
 values ('b2000000-0000-4000-8000-000000000004','b2000000-0000-4000-8000-000000000001','Home','1 Test Street','Pune','Maharashtra','411001');
 insert into public.cook_profiles (id,display_name,supported_cuisines,service_postal_codes,available_weekdays,available_from,available_to,is_active)

@@ -112,11 +112,13 @@ describe("manual customer collections", () => {
   });
 
   it("records the review with the session actor", async () => {
+    rpc.mockResolvedValueOnce({ data: "verified", error: null });
     const form = reviewForm();
     form.set("actor", "untrusted");
     expect(await reviewManualCollection({}, form)).toMatchObject({
       status: "success",
     });
+
     expect(rpc).toHaveBeenCalledWith(
       "admin_review_manual_customer_collection",
       {
@@ -131,6 +133,14 @@ describe("manual customer collections", () => {
         p_actor: "verified-admin",
       },
     );
+  });
+
+  it("reports blocked verification without claiming it was recorded", async () => {
+    rpc.mockResolvedValueOnce({ data: "approval_required", error: null });
+    expect(await reviewManualCollection({}, reviewForm())).toMatchObject({
+      status: "error",
+      message: expect.stringContaining("approval"),
+    });
   });
 
   it("blocks unauthenticated administration before accessing the database", async () => {

@@ -82,6 +82,7 @@ test("concurrent gross allocations cannot overspend and retries remain idempoten
   );
   assert.equal(identity.status, 0);
   assert.equal(identity.stdout.trim(), "rasoigo_frontend_disposable_60f7");
+  assert.equal(query("select status || ':' || revision from public.financial_approval_control"), "NOT_APPROVED:0");
   assert.equal(
     query(
       `select count(*) from auth.users where id in ('${customer}','${cook}','${admin}')`,
@@ -102,6 +103,9 @@ test("concurrent gross allocations cannot overspend and retries remain idempoten
         ('${customer}','task17c-race-customer@example.test','{"account_type":"customer","full_name":"Fixture"}'),
         ('${cook}','task17c-race-cook@example.test','{}'),
         ('${admin}','task17c-race-admin@example.test','{}');
+      select public.admin_change_financial_approval(
+        'd17f0000-0000-4000-8000-000000000099','approve',0,'2020-01-01 00:00+00',
+        'Synthetic approver','Synthetic test evidence','Synthetic test approval','${admin}');
       insert into public.cook_profiles
         (id,display_name,supported_cuisines,service_postal_codes,available_weekdays,available_from,available_to,is_active)
       values ('${cook}','Fixture Cook',array['North Indian'],array['411001'],
@@ -223,6 +227,16 @@ test("concurrent gross allocations cannot overspend and retries remain idempoten
       query(`
       begin;
       set local session_replication_role = replica;
+      do $$ begin
+        perform 1 from public.financial_approval_control where id for update;
+        if not exists (select 1 from public.financial_approval_control where id and status='APPROVED' and revision=1)
+          or not exists (select 1 from public.financial_approval_events where request_id='d17f0000-0000-4000-8000-000000000099' and actor_id='${admin}')
+        then raise exception 'Synthetic approval changed; refusing fixture cleanup'; end if;
+      end $$;
+      update public.financial_approval_control set status='NOT_APPROVED', effective_at=null, revision=0
+        where id and status='APPROVED' and revision=1 and exists (
+          select 1 from public.financial_approval_events where request_id='d17f0000-0000-4000-8000-000000000099' and actor_id='${admin}');
+      delete from public.financial_approval_events where actor_id='${admin}';
       delete from public.occurrence_receipt_allocation_events where booking_id='${booking}';
       delete from public.manual_customer_collection_events
         where collection_id in (select id from public.manual_customer_collections where booking_id='${booking}');

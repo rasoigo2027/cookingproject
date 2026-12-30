@@ -3,11 +3,21 @@ create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 select no_plan();
 
+-- Two non-overlapping visits must have started on the current service date.
+select pg_sleep(greatest(0, extract(epoch from (
+  date_trunc('day', clock_timestamp() at time zone 'Asia/Kolkata') + interval '1 minute'
+  - (clock_timestamp() at time zone 'Asia/Kolkata')
+))));
+
 insert into auth.users (id,email,raw_user_meta_data) values
  ('d1600000-0000-4000-8000-000000000001','task16-customer@example.test','{"account_type":"customer","full_name":"History Customer"}'),
  ('d1600000-0000-4000-8000-000000000002','task16-cook@example.test','{}'),
  ('d1600000-0000-4000-8000-000000000003','task16-other@example.test','{}'),
  ('d1600000-0000-4000-8000-000000000004','task16-admin@example.test','{}');
+select public.admin_change_financial_approval(
+ 'd18a0000-0000-4000-8000-000000000020', 'approve', 0, '2020-01-01 00:00+00',
+ 'Synthetic approver', 'Rollback-only test evidence', 'Synthetic test approval',
+ 'd1600000-0000-4000-8000-000000000004');
 insert into public.cook_profiles
  (id,display_name,supported_cuisines,service_postal_codes,available_weekdays,available_from,available_to,is_active)
 values
@@ -36,7 +46,7 @@ insert into public.customer_bookings
 values ('d1600000-0000-4000-8000-000000000024','d1600000-0000-4000-8000-000000000001',
  'd1600000-0000-4000-8000-000000000005','d1600000-0000-4000-8000-000000000003',
  'Other Cook',2,'one_time',(statement_timestamp() at time zone 'Asia/Kolkata')::date,
- '06:00','07:00','choose');
+ '00:00','01:00','choose');
 insert into public.booking_quotes
  (booking_id,customer_id,request_id,request_details,currency,frequency,selected_items,
   service_duration_minutes,pricing_key,pricing_updated_at,base_price,per_visit_price,visit_count,total)
@@ -56,18 +66,18 @@ select set_config('rasoigo.occurrence_event_reason','Fixture',true);
 insert into public.booking_occurrences (id,booking_id,service_date,start_time,end_time,status,assigned_cook_id)
 values
  ('d1600000-0000-4000-8000-000000000008','d1600000-0000-4000-8000-000000000007',
-  (statement_timestamp() at time zone 'Asia/Kolkata')::date,'00:00','01:00','scheduled','d1600000-0000-4000-8000-000000000002'),
+  (statement_timestamp() at time zone 'Asia/Kolkata')::date,'00:00','00:01','scheduled','d1600000-0000-4000-8000-000000000002'),
  ('d1600000-0000-4000-8000-000000000009','d1600000-0000-4000-8000-000000000007',
-  (statement_timestamp() at time zone 'Asia/Kolkata')::date,'01:00','02:00','scheduled','d1600000-0000-4000-8000-000000000002'),
+  (statement_timestamp() at time zone 'Asia/Kolkata')::date,'00:02','00:03','scheduled','d1600000-0000-4000-8000-000000000002'),
  ('d1600000-0000-4000-8000-000000000010','d1600000-0000-4000-8000-000000000007',
-  (statement_timestamp() at time zone 'Asia/Kolkata')::date,'02:00','03:00','scheduled','d1600000-0000-4000-8000-000000000002'),
+  (statement_timestamp() at time zone 'Asia/Kolkata')::date,'00:06','00:07','scheduled','d1600000-0000-4000-8000-000000000002'),
  ('d1600000-0000-4000-8000-000000000019','d1600000-0000-4000-8000-000000000017',
-  (statement_timestamp() at time zone 'Asia/Kolkata')::date,'04:00','05:00','scheduled','d1600000-0000-4000-8000-000000000002'),
+  (statement_timestamp() at time zone 'Asia/Kolkata')::date,'00:03','00:04','scheduled','d1600000-0000-4000-8000-000000000002'),
  ('d1600000-0000-4000-8000-000000000026','d1600000-0000-4000-8000-000000000007',
-  (statement_timestamp() at time zone 'Asia/Kolkata')::date,'05:00','06:00','scheduled','d1600000-0000-4000-8000-000000000002'),
+  (statement_timestamp() at time zone 'Asia/Kolkata')::date,'00:04','00:05','scheduled','d1600000-0000-4000-8000-000000000002'),
  ('d1600000-0000-4000-8000-000000000025','d1600000-0000-4000-8000-000000000024',
-  (statement_timestamp() at time zone 'Asia/Kolkata')::date,'06:00','07:00','scheduled','d1600000-0000-4000-8000-000000000003');
-update public.booking_occurrences set start_time='02:10',end_time='03:10'
+  (statement_timestamp() at time zone 'Asia/Kolkata')::date,'00:00','01:00','scheduled','d1600000-0000-4000-8000-000000000003');
+update public.booking_occurrences set start_time='00:01',end_time='00:02'
 where id='d1600000-0000-4000-8000-000000000010';
 
 select set_config('request.jwt.claim.sub','d1600000-0000-4000-8000-000000000002',true);
@@ -102,7 +112,7 @@ select is((select status from public.my_service_history()
 select ok((select exception_resolved from public.my_service_history()
  where occurrence_id='d1600000-0000-4000-8000-000000000010'),'resolved exception remains visible');
 select is((select scheduled_start from public.my_service_history()
- where occurrence_id='d1600000-0000-4000-8000-000000000010'),'02:10'::time,'history uses the rescheduled interval');
+ where occurrence_id='d1600000-0000-4000-8000-000000000010'),'00:01'::time,'history uses the rescheduled interval');
 select is((select customer_name from public.my_service_history()
  where occurrence_id='d1600000-0000-4000-8000-000000000008'),null::text,'cook history does not expose customer names');
 select is((select review_state from public.my_occurrence_earnings_review()

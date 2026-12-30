@@ -122,7 +122,7 @@ export async function reviewManualCollection(
         "Confirm the bank review and enter valid refund details when required.",
     };
   }
-  const { error } = await admin.rpc("admin_review_manual_customer_collection", {
+  const { data, error } = await admin.rpc("admin_review_manual_customer_collection", {
     p_request_id: parsed.data.requestId,
     p_collection_id: parsed.data.collectionId,
     p_action: parsed.data.action,
@@ -141,6 +141,16 @@ export async function reviewManualCollection(
         ? "Review the existing payout and confirm that review before continuing."
         : "Could not update this collection. Refresh and check its status, remaining amount and reference.",
     };
+  }
+  if (data === "approval_required") {
+    return {
+      status: "error",
+      message: "Financial approval is not active. This verification was not recorded.",
+    };
+  }
+  if (data !== parsed.data.action) {
+    console.error("Unexpected customer collection review result:", data);
+    return { status: "error", message: "The review result could not be confirmed." };
   }
   revalidatePath("/admin/payments");
   return {

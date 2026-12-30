@@ -1019,6 +1019,141 @@ export type Database = {
         };
         Returns: string;
       };
+      admin_change_financial_approval: {
+        Args: {
+          p_request_id: string;
+          p_action: "approve" | "revoke";
+          p_expected_revision: number;
+          p_effective_at: string | null;
+          p_approver_identity: string | null;
+          p_reference: string | null;
+          p_reason: string;
+          p_actor: string;
+        };
+        Returns: string;
+      };
+      admin_record_financial_approval_denial: {
+        Args: { p_actor: string };
+        Returns: undefined;
+      };
+      reserve_razorpay_test_order: {
+        Args: { p_booking_id: string; p_customer_id: string; p_key_id: string };
+        Returns: {
+          outcome: "claimed" | "creating" | "created" | "unknown";
+          amount_paise: number;
+          currency: "INR";
+          receipt: string;
+          claim_id: string | null;
+          provider_order_id: string | null;
+        }[];
+      };
+      complete_razorpay_test_order: {
+        Args: {
+          p_booking_id: string;
+          p_customer_id: string;
+          p_claim_id: string;
+          p_provider_order_id: string;
+          p_amount_paise: number;
+          p_currency: string;
+          p_receipt: string;
+        };
+        Returns: undefined;
+      };
+      mark_razorpay_test_order_unknown: {
+        Args: { p_booking_id: string; p_customer_id: string; p_claim_id: string };
+        Returns: undefined;
+      };
+      get_razorpay_test_payment_context: {
+        Args: {
+          p_booking_id: string;
+          p_customer_id: string;
+          p_order_id: string;
+          p_key_id: string;
+        };
+        Returns: {
+          provider_order_id: string;
+          amount_paise: number;
+          currency: "INR";
+        }[];
+      };
+      record_razorpay_test_payment_review: {
+        Args: {
+          p_booking_id: string;
+          p_customer_id: string;
+          p_order_id: string;
+          p_payment_id: string;
+          p_key_id: string;
+          p_reason:
+            | "provider_unavailable"
+            | "provider_mismatch"
+            | "provider_not_captured"
+            | "provider_failed"
+            | "refund_state_unknown";
+        };
+        Returns: "recorded" | "review_required";
+      };
+      record_razorpay_test_verified_payment: {
+        Args: {
+          p_booking_id: string;
+          p_customer_id: string;
+          p_order_id: string;
+          p_payment_id: string;
+          p_key_id: string;
+          p_amount_paise: number;
+          p_currency: string;
+        };
+        Returns: "verified" | "review_required";
+      };
+      process_razorpay_test_webhook: {
+        Args: {
+          p_event_id: string;
+          p_payload_sha256: string;
+          p_event_type: string;
+          p_order_id: string | null;
+          p_payment_id: string | null;
+          p_amount_paise: number | null;
+          p_currency: string | null;
+          p_status: string | null;
+          p_captured: boolean | null;
+          p_order_amount_paid: number | null;
+        };
+        Returns: "matched" | "observed" | "ignored" | "review_required" | "duplicate" | "conflict";
+      };
+      admin_razorpay_test_webhook_reviews: {
+        Args: { p_offset: number };
+        Returns: {
+          event_id: string;
+          booking_id: string | null;
+          outcome: "review_required" | "conflict";
+          reason: string | null;
+          received_at: string;
+        }[];
+      };
+      admin_financial_approval_status: {
+        Args: Record<string, never>;
+        Returns: {
+          status: "NOT_APPROVED" | "APPROVED" | "REVOKED";
+          effective_at: string | null;
+          revision: number;
+          active: boolean;
+        }[];
+      };
+      admin_financial_approval_history: {
+        Args: Record<string, never>;
+        Returns: {
+          id: number;
+          event_type: string;
+          actor_id: string;
+          target_id: string | null;
+          reason: string;
+          approver_identity: string | null;
+          approval_reference: string | null;
+          effective_at: string | null;
+          previous_value: number | null;
+          new_value: number | null;
+          created_at: string;
+        }[];
+      };
       admin_review_manual_customer_collection: {
         Args: {
           p_request_id: string;
@@ -1255,7 +1390,7 @@ export type Database = {
           p_visit_ids: string[];
           p_transfer_confirmed: boolean;
         };
-        Returns: string;
+        Returns: string | null;
       };
       list_assigned_cook_occurrences: {
         Args: Record<string, never>;

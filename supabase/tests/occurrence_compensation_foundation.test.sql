@@ -8,6 +8,10 @@ insert into auth.users (id,email,raw_user_meta_data) values
  ('d1700000-0000-4000-8000-000000000002','task17-cook@example.test','{}'),
  ('d1700000-0000-4000-8000-000000000003','task17-other@example.test','{}'),
  ('d1700000-0000-4000-8000-000000000004','task17-admin@example.test','{}');
+select public.admin_change_financial_approval(
+ 'd18a0000-0000-4000-8000-000000000020', 'approve', 0, '2020-01-01 00:00+00',
+ 'Synthetic approver', 'Rollback-only test evidence', 'Synthetic test approval',
+ 'd1700000-0000-4000-8000-000000000004');
 insert into public.cook_profiles
  (id,display_name,supported_cuisines,service_postal_codes,available_weekdays,available_from,available_to,is_active)
 values

@@ -79,6 +79,7 @@ test("manual verification retries and competing refunds serialize", async () => 
   );
   assert.equal(identity.status, 0);
   assert.equal(identity.stdout.trim(), "rasoigo_frontend_disposable_60f7");
+  assert.equal(query("select status || ':' || revision from public.financial_approval_control"), "NOT_APPROVED:0");
   assert.equal(
     query(
       `select count(*) from auth.users where id in ('${customer}','${cook}','${admin}')`,
@@ -99,6 +100,9 @@ test("manual verification retries and competing refunds serialize", async () => 
         ('${customer}','task17b-race-customer@example.test','{"account_type":"customer","full_name":"Fixture"}'),
         ('${cook}','task17b-race-cook@example.test','{}'),
         ('${admin}','task17b-race-admin@example.test','{}');
+      select public.admin_change_financial_approval(
+        'd17d0000-0000-4000-8000-000000000099','approve',0,'2020-01-01 00:00+00',
+        'Synthetic approver','Synthetic test evidence','Synthetic test approval','${admin}');
       insert into public.cook_profiles
         (id,display_name,supported_cuisines,service_postal_codes,available_weekdays,available_from,available_to,is_active)
       values ('${cook}','Fixture Cook',array['North Indian'],array['411001'],
@@ -126,14 +130,24 @@ test("manual verification retries and competing refunds serialize", async () => 
       "task17b-verify-first",
     );
     await waitFor("task17b-verify-first", "wait_event='PgSleep'");
+    const revoke = concurrent(
+      `begin; set local role service_role;
+      select public.admin_change_financial_approval(
+        'd17d0000-0000-4000-8000-000000000098','revoke',1,null,null,null,
+        'Synthetic revocation review','${admin}');
+      rollback;`,
+      "task17b-revoke-waits",
+    );
+    await waitFor("task17b-revoke-waits", "wait_event_type='Lock'");
     const retry = concurrent(
       `begin; set local role service_role; ${verify} commit;`,
       "task17b-verify-retry",
     );
     await waitFor("task17b-verify-retry", "wait_event_type='Lock'");
-    const [verified, retried] = await Promise.all([first, retry]);
+    const [verified, retried, revoked] = await Promise.all([first, retry, revoke]);
     assert.equal(verified.status, 0, verified.stderr);
     assert.equal(retried.status, 0, retried.stderr);
+    assert.equal(revoked.status, 0, revoked.stderr);
     assert.equal(
       query(`select count(*) from public.manual_customer_collection_events
       where collection_id='${collection}' and event_type='verified'`),
@@ -179,6 +193,16 @@ test("manual verification retries and competing refunds serialize", async () => 
       query(`
       begin;
       set local session_replication_role = replica;
+      do $$ begin
+        perform 1 from public.financial_approval_control where id for update;
+        if not exists (select 1 from public.financial_approval_control where id and status='APPROVED' and revision=1)
+          or not exists (select 1 from public.financial_approval_events where request_id='d17d0000-0000-4000-8000-000000000099' and actor_id='${admin}')
+        then raise exception 'Synthetic approval changed; refusing fixture cleanup'; end if;
+      end $$;
+      update public.financial_approval_control set status='NOT_APPROVED', effective_at=null, revision=0
+        where id and status='APPROVED' and revision=1 and exists (
+          select 1 from public.financial_approval_events where request_id='d17d0000-0000-4000-8000-000000000099' and actor_id='${admin}');
+      delete from public.financial_approval_events where actor_id='${admin}';
       delete from public.manual_customer_collection_events
         where collection_id in (select id from public.manual_customer_collections where booking_id='${booking}');
       delete from public.manual_customer_collections where booking_id='${booking}';

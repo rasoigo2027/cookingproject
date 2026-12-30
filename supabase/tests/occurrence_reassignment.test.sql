@@ -8,6 +8,10 @@ insert into auth.users (id, email, raw_user_meta_data) values
  ('a4000000-0000-4000-8000-000000000002','occurrence-admin@example.test','{}'),
  ('a4000000-0000-4000-8000-000000000003','occurrence-cook-a@example.test','{}'),
  ('a4000000-0000-4000-8000-000000000004','occurrence-cook-b@example.test','{}');
+select public.admin_change_financial_approval(
+ 'd18a0000-0000-4000-8000-000000000020', 'approve', 0, '2020-01-01 00:00+00',
+ 'Synthetic approver', 'Rollback-only test evidence', 'Synthetic test approval',
+ 'a4000000-0000-4000-8000-000000000002');
 insert into public.service_areas (id, name, city, state, postal_codes, is_active)
 values ('a4000000-0000-4000-8000-000000000005','Occurrence Area','Pune','Maharashtra',array['454535'],true);
 insert into public.customer_addresses

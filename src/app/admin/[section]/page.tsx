@@ -13,6 +13,7 @@ import { AdminRecordPayout } from "@/components/portals/admin-record-payout";
 import { AdminHistoricalReconciliation } from "@/components/portals/admin-historical-reconciliation";
 import { AdminOccurrencePayoutReview } from "@/components/portals/admin-occurrence-payout-review";
 import { AdminCustomerCollections } from "@/components/portals/admin-customer-collections";
+import { AdminFinancialApproval } from "@/components/portals/admin-financial-approval";
 import { AdminServiceAreas } from "@/components/portals/admin-service-areas";
 import { AdminSupportRequests } from "@/components/portals/admin-support-requests";
 import { AdminCompletedVisits } from "@/components/portals/admin-completed-visits";
@@ -21,7 +22,7 @@ import { AdminCookReview } from "@/components/portals/admin-cook-review";
 import { AdminWorkforce } from "@/components/portals/admin-workforce";
 import { AdminLeave } from "@/components/portals/admin-leave";
 import { PortalShell } from "@/components/portals/portal-shell";
-import { requireAdminSession } from "@/lib/supabase/admin-session";
+import { isFinancialApproverEmail, requireAdminSession } from "@/lib/supabase/admin-session";
 import { getServiceBasePrices } from "@/lib/service-pricing-settings";
 import { getRiseHourlyRates } from "@/lib/rise-pricing-settings";
 
@@ -58,7 +59,7 @@ export default async function AdminSection({
   if (section === "overview") redirect("/admin");
   if (section === "reports") redirect("/admin/support-requests");
 
-  const { admin } = await requireAdminSession();
+  const { admin, verifiedEmail } = await requireAdminSession();
 
   if (section === "customers") {
     return <AdminCustomers admin={admin} searchParams={searchParams} />;
@@ -151,7 +152,7 @@ export default async function AdminSection({
     const rawBreakdownPage = Number(paymentParams.breakdownPage);
     const breakdownPage = Number.isSafeInteger(rawBreakdownPage) && rawBreakdownPage > 0
       ? Math.min(rawBreakdownPage, 100000) : 1;
-    const [settingResult, cooksResult, visitsResult, historicalResult, occurrenceResult, reconciliationResult, collectionResult, claimResult, breakdownResult] =
+    const [settingResult, cooksResult, visitsResult, historicalResult, occurrenceResult, reconciliationResult, collectionResult, claimResult, breakdownResult, approvalResult, approvalHistoryResult] =
       await Promise.all([
         admin
           .from("platform_settings")
@@ -178,6 +179,8 @@ export default async function AdminSection({
           .range((claimPage - 1) * 20, claimPage * 20 - 1),
         admin.rpc("admin_quote_breakdown_observations", {}, { count: "exact" })
           .range((breakdownPage - 1) * 20, breakdownPage * 20 - 1),
+        admin.rpc("admin_financial_approval_status"),
+        admin.rpc("admin_financial_approval_history").range(0, 19),
       ]);
     const { data, error } = settingResult;
     if (error) {
@@ -208,6 +211,11 @@ export default async function AdminSection({
         cause: collectionResult.error ?? claimResult.error ?? breakdownResult.error,
       });
     }
+    if (approvalResult.error || approvalHistoryResult.error || approvalResult.data?.length !== 1) {
+      throw new Error("Unable to load financial approval status and history.", {
+        cause: approvalResult.error ?? approvalHistoryResult.error,
+      });
+    }
     const occurrenceIds = occurrenceResult.data.map((occurrence) => occurrence.occurrence_id);
     const collectionIds = collectionResult.data.map((collection) => collection.id);
     const [blockerResult, allocationResult] = await Promise.all([
@@ -232,6 +240,13 @@ export default async function AdminSection({
 
     return (
       <PortalShell kind="admin" section="payments">
+        <AdminFinancialApproval
+          approval={approvalResult.data[0]}
+          events={approvalHistoryResult.data}
+          canManage={isFinancialApproverEmail(verifiedEmail)}
+          approveRequestId={randomUUID()}
+          revokeRequestId={randomUUID()}
+        />
         <AdminCustomerCollections
           collections={collectionResult.data.map((collection) => ({
             ...collection,

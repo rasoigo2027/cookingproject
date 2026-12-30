@@ -5,15 +5,24 @@ import { createClient } from "@/lib/supabase/server";
 import { isAdminPhone } from "@/lib/validation/admin-phone";
 import { validateEnvironment } from "@/lib/validation/environment";
 
-export function isAdminEmail(email: string | null | undefined) {
+function isAllowlistedEmail(
+  email: string | null | undefined,
+  configured: string | undefined,
+) {
   if (!email) return false;
-
-  const configuredEmails = validateEnvironment()
-    .ADMIN_EMAILS?.split(",")
+  const configuredEmails = configured
+    ?.split(",")
     .map((value) => value.trim().toLowerCase())
     .filter(Boolean);
-
   return configuredEmails?.includes(email.toLowerCase()) ?? false;
+}
+
+export function isAdminEmail(email: string | null | undefined) {
+  return isAllowlistedEmail(email, validateEnvironment().ADMIN_EMAILS);
+}
+
+export function isFinancialApproverEmail(email: string | null | undefined) {
+  return isAllowlistedEmail(email, validateEnvironment().FINANCIAL_APPROVER_EMAILS);
 }
 
 export async function requireAdminSession() {
@@ -43,5 +52,9 @@ export async function requireAdminSession() {
     redirect("/admin/login?access=denied");
   }
 
-  return { admin: createAdminClient(), userId: data.user.id };
+  return {
+    admin: createAdminClient(),
+    userId: data.user.id,
+    verifiedEmail: data.user.email_confirmed_at ? data.user.email : null,
+  };
 }

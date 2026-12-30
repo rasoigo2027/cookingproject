@@ -126,7 +126,7 @@ export async function recordCookPayout(
   }
 
   const { admin, userId } = await requireAdminSession();
-  const { error } = await admin.rpc("record_confirmed_cook_payout_for_visits", {
+  const { data, error } = await admin.rpc("record_confirmed_cook_payout_for_visits", {
     p_cook_id: parsed.data.cookId,
     p_amount: parsed.data.amount,
     p_period_label: parsed.data.periodLabel,
@@ -140,6 +140,12 @@ export async function recordCookPayout(
       status: "error",
       message:
         "The payout could not be recorded. Refresh and check that all selected visits are still unpaid.",
+    };
+  }
+  if (!data) {
+    return {
+      status: "error",
+      message: "Financial approval is not active. No payout was recorded.",
     };
   }
 

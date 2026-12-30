@@ -25,7 +25,7 @@ function form() {
 
 describe("visit-linked payouts", () => {
   beforeEach(() => {
-    rpc.mockReset().mockResolvedValue({ error: null });
+    rpc.mockReset().mockResolvedValue({ data: visitId, error: null });
     requireAdminSession.mockReset().mockResolvedValue({
       admin: { rpc },
       userId: "admin",
@@ -73,6 +73,14 @@ describe("visit-linked payouts", () => {
     expect(rpc).not.toHaveBeenCalled();
     rpc.mockResolvedValueOnce({ error: new Error("already paid") });
     expect((await recordCookPayout({}, form())).status).toBe("error");
+  });
+
+  it("reports a blocked payout rather than showing success", async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: null });
+    expect(await recordCookPayout({}, form())).toMatchObject({
+      status: "error",
+      message: expect.stringContaining("approval"),
+    });
   });
 
   it("requires evidence and attestation before reconciling a historical visit", async () => {
