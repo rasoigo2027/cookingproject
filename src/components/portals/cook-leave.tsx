@@ -3,7 +3,8 @@
 import { useActionState, useState } from "react";
 import { submitCookLeave } from "@/app/actions/cook-leave";
 import { WorkforceOfflineNotice } from "@/components/portals/workforce-offline-notice";
-import { leaveWhen } from "@/lib/leave";
+import { groupLeaveRequests, leaveRangeWhen } from "@/lib/leave";
+import { LeaveCancellation } from "@/components/portals/leave-cancellation";
 import type { Database } from "@/types/database";
 
 type Leave = Database["public"]["Tables"]["cook_leave_requests"]["Row"];
@@ -11,12 +12,23 @@ type Leave = Database["public"]["Tables"]["cook_leave_requests"]["Row"];
 export function CookLeave({ requests }: { requests: Leave[] }) {
   const [state, action, pending] = useActionState(submitCookLeave, {});
   const [type, setType] = useState("full");
+  const [fields, setFields] = useState({
+    date: "",
+    until: "",
+    start: "",
+    end: "",
+    reason: "",
+  });
   return (
     <section className="rg-card mt-6 max-w-3xl space-y-5 p-5 sm:p-7">
       <h2 className="font-serif text-2xl">Request leave</h2>
       <p className="text-muted-foreground text-sm">
         Use India time. Only approved leave blocks new bookings; existing
-        confirmed bookings stay in place for admin review.
+        confirmed bookings are protected. Requests may cover up to 31 calendar
+        days. Two paid leave days are available each calendar month; partial
+        leave uses your saved working hours. Entitlement is allocated only on
+        approval, with any excess recorded as unpaid. This does not change
+        compensation or payouts.
       </p>
       <WorkforceOfflineNotice />
       <form action={action} className="space-y-4">
@@ -30,8 +42,36 @@ export function CookLeave({ requests }: { requests: Leave[] }) {
             type="date"
             required
             className="rg-field mt-2"
+            value={fields.date}
+            onChange={(event) =>
+              setFields({
+                ...fields,
+                date: event.target.value,
+                until: fields.until || event.target.value,
+              })
+            }
           />
         </div>
+        {type === "full" ? (
+          <div>
+            <label htmlFor="leave-until" className="font-bold">
+              Through date (inclusive)
+            </label>
+            <input
+              id="leave-until"
+              name="until"
+              type="date"
+              required
+              className="rg-field mt-2"
+              value={fields.until}
+              onChange={(event) =>
+                setFields({ ...fields, until: event.target.value })
+              }
+            />
+          </div>
+        ) : (
+          <input type="hidden" name="until" value={fields.date} />
+        )}
         <div>
           <label htmlFor="leave-type" className="font-bold">
             Leave type
@@ -59,6 +99,10 @@ export function CookLeave({ requests }: { requests: Leave[] }) {
                 type="time"
                 required
                 className="rg-field mt-2"
+                value={fields.start}
+                onChange={(event) =>
+                  setFields({ ...fields, start: event.target.value })
+                }
               />
             </div>
             <div>
@@ -71,20 +115,27 @@ export function CookLeave({ requests }: { requests: Leave[] }) {
                 type="time"
                 required
                 className="rg-field mt-2"
+                value={fields.end}
+                onChange={(event) =>
+                  setFields({ ...fields, end: event.target.value })
+                }
               />
             </div>
           </div>
         )}
         <div>
           <label htmlFor="leave-reason" className="font-bold">
-            Reason
+            Reason (optional)
           </label>
           <textarea
             id="leave-reason"
             name="reason"
             maxLength={500}
-            required
             className="rg-field mt-2"
+            value={fields.reason}
+            onChange={(event) =>
+              setFields({ ...fields, reason: event.target.value })
+            }
           />
         </div>
         {state.message && (
@@ -106,16 +157,47 @@ export function CookLeave({ requests }: { requests: Leave[] }) {
         </p>
       ) : (
         <ul className="space-y-3">
-          {requests.map((request) => (
-            <li
-              key={request.id}
-              className="border-border rounded-xl border p-4 text-sm"
-            >
-              <p className="font-bold">{leaveWhen(request)}</p>
-              <p>Status: {request.status}</p>
-              {request.review_note && <p>Admin note: {request.review_note}</p>}
-            </li>
-          ))}
+          {groupLeaveRequests(requests).map((group) => {
+            const request = group[0];
+            return (
+              <li
+                key={request.id}
+                className="border-border rounded-xl border p-4 text-sm"
+              >
+                <p className="font-bold">{leaveRangeWhen(group)}</p>
+                <p>Status: {request.status}</p>
+                <p>
+                  {group.some(
+                    (row) => row.entitlement_status === "unclassified",
+                  )
+                    ? "Historical entitlement: unclassified"
+                    : request.entitlement_status === "classified"
+                      ? `Recorded paid days: ${group.reduce((sum, row) => sum + row.paid_days, 0)} · Unpaid days: ${group.reduce((sum, row) => sum + row.unpaid_days, 0)}`
+                      : "Paid/unpaid entitlement will be calculated on approval."}
+                </p>
+                {request.review_note && (
+                  <p>Admin note: {request.review_note}</p>
+                )}
+                {request.cancelled_at && (
+                  <p>
+                    Cancelled on{" "}
+                    {new Date(request.cancelled_at).toLocaleDateString(
+                      "en-IN",
+                      { timeZone: "Asia/Kolkata" },
+                    )}
+                  </p>
+                )}
+                {request.status === "pending" && (
+                  <LeaveCancellation id={request.id} />
+                )}
+                {request.status === "approved" && (
+                  <p>
+                    Only an admin can cancel before the entire period starts.
+                  </p>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

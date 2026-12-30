@@ -79,7 +79,8 @@ export default async function AdminSection({
     return <AdminWorkforce admin={admin} searchParams={searchParams} />;
   }
 
-  if (section === "leave") return <AdminLeave admin={admin} />;
+  if (section === "leave")
+    return <AdminLeave admin={admin} searchParams={searchParams} />;
 
   if (section === "bookings") {
     return (

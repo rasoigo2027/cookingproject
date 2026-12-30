@@ -179,6 +179,20 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      cook_leave_audit: {
+        Row: {
+          id: number;
+          leave_id: string;
+          actor_id: string;
+          action: string;
+          note: string | null;
+          details: Json;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       cook_leave_requests: {
         Row: {
           id: string;
@@ -187,12 +201,19 @@ export type Database = {
           start_time: string;
           end_time: string;
           full_day: boolean;
-          reason: string;
+          reason: string | null;
           status: string;
           created_at: string;
           reviewed_at: string | null;
           reviewed_by: string | null;
           review_note: string | null;
+          request_group_id: string;
+          cancelled_at: string | null;
+          cancelled_by: string | null;
+          leave_days: number | null;
+          paid_days: number;
+          unpaid_days: number;
+          entitlement_status: string;
         };
         Insert: never;
         Update: never;
@@ -1809,9 +1830,34 @@ export type Database = {
           p_start: string | null;
           p_end: string | null;
           p_full_day: boolean;
-          p_reason: string;
+          p_reason: string | null;
         };
         Returns: string;
+      };
+      submit_cook_leave_range: {
+        Args: {
+          p_from: string;
+          p_until: string;
+          p_start: string | null;
+          p_end: string | null;
+          p_full_day: boolean;
+          p_reason: string | null;
+        };
+        Returns: string;
+      };
+      preview_cook_leave: { Args: { p_leave_id: string }; Returns: Json };
+      decide_cook_leave: {
+        Args: {
+          p_leave_id: string;
+          p_actor: string;
+          p_decision: string;
+          p_note: string | null;
+        };
+        Returns: Json;
+      };
+      cancel_cook_leave: {
+        Args: { p_leave_id: string; p_admin_actor?: string | null };
+        Returns: undefined;
       };
       review_cook_leave: {
         Args: {

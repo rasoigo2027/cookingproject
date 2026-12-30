@@ -254,16 +254,58 @@ local development database with approval on 26 December 2026. Do not apply it
 to another database without authorization. The workforce planning
 view does not yet include document eligibility.
 
-The leave migration records individual cook requests for one India-local
-date, either the full day or a partial interval. Only admin-approved requests
-block matching; pending and rejected requests do not. Recurring schedules are
-checked against approved leave dates using their existing weekly or monthly
-rules. Reviews and assignments serialize on the cook profile row. If leave is
-approved after a confirmed booking, the booking is preserved and the admin
-leave page flags the conflict for intervention. Workforce planning excludes
-approved leave overlapping the selected hour; pending and rejected leave do
-not reduce availability. The migration was tested in a fresh disposable database
-and applied to the local development database with approval on 26 December 2026. It requires authorization before use elsewhere.
+Phase 3 extends the existing `cook_leave_requests` and `cook_leave_audit` with
+`20270101000100_complete_cook_leave.sql`. Inclusive full-day ranges contain at
+most 31 calendar days and are stored as grouped per-date rows, preserving the
+existing SQL allocation and occurrence integrations. Partial-day requests remain
+single-date. Reasons are optional. Submission and review lock the authoritative
+cook row and reject overlaps with pending or approved requests; adjacent partial
+intervals are allowed. Pending, rejected and cancelled leave do not block capacity.
+
+Admin previews use the Phase 2 `cook_day_capacity` primitive with a proposed leave
+interval added to its existing leave union. There is no separate leave scheduler
+or workload calculation. Previews show confirmed legacy/normalized visits,
+cooking/travel/buffer conflicts, locality/hour capacity-qualified staffing and
+known peak concurrent demand. Required staffing is `ceil(demand * 1.20)`; assigned
+cooks are included in the staffing pool, avoiding subtracting assignments twice.
+This is not forecasting or a request-specific bookability guarantee. Approval
+rechecks under the same cook lock as allocation; conflicting approval remains
+pending and records `approval_blocked` audit evidence. Confirmed bookings are
+never changed or reassigned by leave operations.
+
+Cooks can cancel their pending grouped request. Only an authorized admin can
+cancel approved leave, and only before the earliest interval in the entire group
+starts in India time. Once any part starts, the whole cancellation is rejected.
+Cancellation preserves original approval/allocation fields, adds cancellation
+actor/time and immutable audit records, and releases capacity and paid entitlement.
+Server actions refresh workforce, leave, availability and booking views.
+
+Each cook has two paid leave days per calendar month, with no carry-forward.
+Full-day leave consumes one day. Partial leave consumes working-window overlap
+minutes divided by that date's configured working-window minutes, capped at 480.
+Only approval allocates `leave_days`, `paid_days`, `unpaid_days` and
+`entitlement_status='classified'`, chronologically within each group and separately
+for each month. Excess is unpaid, not new paid entitlement. The cook-row lock
+serializes concurrent allocations. Existing approved rows remain `unclassified`;
+their date-effective leave fraction is conservatively deducted from the balance
+without rewriting prior approval history. Historical weekly schedules preceding
+Phase 2 cannot be reconstructed; those fractions use the available date resolver.
+If an unclassified historical partial interval has no reconstructable working
+overlap, approval/entitlement preview is explicitly blocked rather than assuming
+zero prior paid usage. Resolving historical working-window data requires a separate
+verified decision; no historical records are silently rewritten.
+Paid/unpaid classification is leave reporting only: compensation, payments,
+earnings and payouts are unchanged.
+
+The admin leave page provides month navigation, upcoming/historical calendar
+entries, locality and status details, entitlement totals, preapproval impact and
+audit history. Cook RLS remains own-request SELECT; direct service-role table
+writes are revoked and authorized RPCs perform mutations. The original single-date
+submission and review RPCs delegate to the protected implementation for compatibility.
+Targeted validation uses `supabase/tests/phase3_leave.test.sql`,
+`supabase/tests/cook_leave.test.sql` and the session-labelled, no-network
+`tests/integration/phase3-leave-concurrency.mjs`. Fixture tests must never run on
+staging. Recurring revalidation stays disabled, and no forecasting is introduced.
 
 For recovery, first stop writes and back up locality selections. Revert the
 matching application release before dropping the new functions, constraint and

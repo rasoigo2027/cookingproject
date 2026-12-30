@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(23);
+select plan(24);
 
 insert into auth.users (id, email, raw_user_meta_data) values
  ('eb000000-0000-4000-8000-000000000001', 'leave-sql-customer@example.test', '{"account_type":"customer","full_name":"Test Customer"}'),
@@ -49,7 +49,7 @@ select throws_ok($$ select public.review_cook_leave(gen_random_uuid(), auth.uid(
 select throws_ok($$ update public.cook_leave_requests set status = 'approved' $$,
  '42501', null, 'direct approval is denied');
 select throws_ok($$ select public.submit_cook_leave((now() at time zone 'Asia/Kolkata')::date + 1, '10:00', '09:00', false, 'Invalid') $$,
- 'P0001', 'Invalid leave request', 'invalid partial interval rejected');
+ 'P0001', 'Choose valid leave dates (at most 31 days) and times', 'invalid partial interval rejected');
 select set_config('request.jwt.claim.sub','eb000000-0000-4000-8000-000000000004',true);
 select is((select count(*)::int from public.cook_leave_requests), 0, 'other users cannot view leave');
 select throws_ok($$ select public.submit_cook_leave((now() at time zone 'Asia/Kolkata')::date + 1, null, null, true, 'Other') $$,
@@ -68,15 +68,16 @@ set local role service_role;
 select throws_ok($$ select public.review_cook_leave((select id from public.cook_leave_requests where cook_id = 'eb000000-0000-4000-8000-000000000002' limit 1),
  'eb000000-0000-4000-8000-000000000002', 'approved', null) $$,
  'P0001', 'Leave request cannot be reviewed', 'self review denied');
-select public.review_cook_leave(id, 'eb000000-0000-4000-8000-000000000003', 'approved', 'Reviewed')
-from public.cook_leave_requests where cook_id = 'eb000000-0000-4000-8000-000000000002';
+select throws_ok($$select public.review_cook_leave(id, 'eb000000-0000-4000-8000-000000000003', 'approved', 'Reviewed')
+from public.cook_leave_requests where cook_id = 'eb000000-0000-4000-8000-000000000002'$$,
+ 'P0001', 'Leave conflicts with confirmed visits', 'legacy review entry point also protects confirmed visits');
 select is((select count(*)::int from public.admin_leave_conflicts()
   where leave_id in (select id from public.cook_leave_requests
-    where cook_id = 'eb000000-0000-4000-8000-000000000002')), 1, 'existing confirmed conflict flagged');
+    where cook_id = 'eb000000-0000-4000-8000-000000000002')), 0, 'blocked approval does not create approved conflicts');
 reset role;
 select is((select status from public.customer_bookings where id = (select id from existing_leave_booking)),
  'confirmed', 'existing confirmed booking preserved');
-select is((select count(*)::int from public.cook_leave_audit where action = 'approved' and actor_id = 'eb000000-0000-4000-8000-000000000003'), 1, 'approval history records admin');
+select is((select count(*)::int from public.cook_leave_audit where action = 'approved' and actor_id = 'eb000000-0000-4000-8000-000000000003'), 0, 'blocked approval does not record success');
 insert into public.cook_leave_requests (cook_id, leave_date, start_time, end_time, full_day, reason, status, reviewed_at, reviewed_by)
 values ('eb000000-0000-4000-8000-000000000002', (now() at time zone 'Asia/Kolkata')::date + 8,
  '09:00', '10:00', false, 'Overlap test', 'approved', now(), 'eb000000-0000-4000-8000-000000000003');
@@ -104,7 +105,7 @@ reset role;
 set local role service_role;
 select public.review_cook_leave(id, 'eb000000-0000-4000-8000-000000000003',
  case when reason = 'Full day' then 'approved' else 'rejected' end, null)
-from public.cook_leave_requests where cook_id = 'eb000000-0000-4000-8000-000000000002' and status = 'pending';
+from public.cook_leave_requests where cook_id = 'eb000000-0000-4000-8000-000000000002' and status = 'pending' and reason in ('Full day','Rejected');
 reset role;
 select set_config('request.jwt.claim.sub','eb000000-0000-4000-8000-000000000001',true);
 set local role authenticated;
