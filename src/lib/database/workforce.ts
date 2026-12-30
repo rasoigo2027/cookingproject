@@ -170,7 +170,11 @@ export async function loadWorkforceData(
     ),
     loadPages(
       (from, to) =>
-        admin.rpc("admin_workforce_requests", { p_date: date }).range(from, to),
+        admin
+          .rpc("admin_workforce_requests", { p_date: date })
+          .order("booking_id")
+          .order("occurrence_id")
+          .range(from, to),
       "bookability requests",
     ),
   ]);
@@ -184,6 +188,7 @@ export async function loadWorkforceData(
             p_booking_ids: ids,
             p_date: date,
           })
+          .order("cook_id")
           .range(from, to),
       "legacy parent reservations",
     );
