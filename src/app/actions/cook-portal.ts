@@ -8,10 +8,15 @@ import {
   cookProfileUpdateSchema,
   cookSkillsUpdateSchema,
 } from "@/lib/validation/cook-portal";
+import {
+  availabilitySaveResultSchema,
+  type AvailabilityConflict,
+} from "@/lib/validation/workforce-availability";
 
 type CookPortalState = {
   status?: "success" | "error";
   message?: string;
+  conflicts?: AvailabilityConflict[];
 };
 
 export async function updateCookProfile(
@@ -103,21 +108,47 @@ export async function updateCookAvailability(
   }
 
   const { supabase } = await requireCookSession();
-  const { error } = await supabase.rpc("update_cook_availability", {
-    p_service_postal_codes: parsed.data.servicePostalCodes,
-    p_available_weekdays: parsed.data.availableWeekdays,
-    p_available_from: parsed.data.availableFrom,
-    p_available_to: parsed.data.availableTo,
-    p_evening_from: parsed.data.eveningFrom,
-    p_evening_to: parsed.data.eveningTo,
-  });
+  const { data, error } = await supabase.rpc(
+    "update_cook_workforce_availability",
+    {
+      p_service_postal_codes: parsed.data.servicePostalCodes,
+      p_available_weekdays: parsed.data.availableWeekdays,
+      p_available_from: parsed.data.availableFrom,
+      p_available_to: parsed.data.availableTo,
+      p_evening_from: parsed.data.eveningFrom,
+      p_evening_to: parsed.data.eveningTo,
+    },
+  );
   if (error) {
+    console.error("cook.availability_update_failed", {
+      code: error.code,
+      message: error.message,
+    });
     return {
       status: "error",
       message: "We couldn't update your availability. Please try again.",
     };
   }
 
+  const decoded = availabilitySaveResultSchema.safeParse(data);
+  if (!decoded.success) {
+    console.error("cook.availability_invalid_response", decoded.error.issues);
+    return {
+      status: "error",
+      message:
+        "Couldn't confirm your updated hours. Refresh to check your saved availability before retrying.",
+    };
+  }
+  const result = decoded.data;
+  if (!result.saved) {
+    return {
+      status: "error",
+      message:
+        "Your availability was not changed. These confirmed visits would be affected. Adjust your hours or days and retry; the rejected attempt was recorded.",
+      conflicts: result.conflicts,
+    };
+  }
+  revalidatePath("/admin/workforce");
   revalidatePath("/cook/availability");
   revalidatePath("/cook/schedule");
   return {
@@ -137,7 +168,8 @@ export async function updateCookServiceAreas(
   if (!parsed.success) {
     return {
       status: "error",
-      message: "Choose your localities and select one as your primary locality.",
+      message:
+        "Choose your localities and select one as your primary locality.",
     };
   }
 

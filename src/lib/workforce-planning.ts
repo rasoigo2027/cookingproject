@@ -87,7 +87,7 @@ export function calculateHiringRecommendation(
   if (projectedPeak === null || eligibleCooks === null) {
     return { status: "INSUFFICIENT_DATA" as const };
   }
-  const required = Math.ceil((projectedPeak * 100) / (100 - reservePercent));
+  const required = Math.ceil((projectedPeak * (100 + reservePercent)) / 100);
   if (!Number.isSafeInteger(required))
     throw new Error("Workforce requirement is too large.");
   return {

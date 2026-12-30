@@ -103,7 +103,9 @@ export function CustomerBookingForm({
   const [reviewedQuote, setReviewedQuote] =
     useState<BookingQuotePreview | null>(null);
   const [requestId, setRequestId] = useState<string | null>(null);
-  const [requestStorageKey, setRequestStorageKey] = useState<string | null>(null);
+  const [requestStorageKey, setRequestStorageKey] = useState<string | null>(
+    null,
+  );
   const dishesById = useMemo(
     () =>
       new Map(
@@ -513,11 +515,13 @@ export function CustomerBookingForm({
                 required
                 className="rg-field mt-2"
               >
-                {weeklyScheduleOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
+                {weeklyScheduleOptions
+                  .filter(({ value }) => value !== "weekends")
+                  .map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
               </select>
               <p className="text-muted-foreground mt-2 text-sm">
                 Choose one fixed schedule for every week.
@@ -855,17 +859,21 @@ export function CustomerBookingForm({
                     <div className="text-muted-foreground mt-3 space-y-2 text-sm leading-relaxed">
                       {cook.bio && <p>{cook.bio}</p>}
                       <p>
-                        Morning: {cook.available_from.slice(0, 5)}–
+                        Weekly morning: {cook.available_from.slice(0, 5)}–
                         {cook.available_to.slice(0, 5)} IST
                         {cook.evening_available_from &&
                           cook.evening_available_to && (
                             <>
                               {" "}
-                              · Evening:{" "}
+                              · Weekly evening:{" "}
                               {cook.evening_available_from.slice(0, 5)}–
                               {cook.evening_available_to.slice(0, 5)} IST
                             </>
                           )}
+                      </p>
+                      <p>
+                        Dated working hours can differ. This cook was checked
+                        for your selected request.
                       </p>
                       <p>
                         Service PIN codes:{" "}
@@ -912,10 +920,8 @@ export function CustomerBookingForm({
                   });
                   let id: string;
                   try {
-                    id = getOrCreateBookingRequestId(
-                      sessionStorage,
-                      key,
-                      () => crypto.randomUUID(),
+                    id = getOrCreateBookingRequestId(sessionStorage, key, () =>
+                      crypto.randomUUID(),
                     );
                   } catch (error) {
                     if (!(error instanceof DOMException)) throw error;

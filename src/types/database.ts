@@ -29,6 +29,26 @@ type ServiceHistoryRow = {
 export type Database = {
   public: {
     Tables: {
+      cook_availability_overrides: {
+        Row: {
+          id: string;
+          cook_id: string;
+          valid_from: string;
+          valid_until: string;
+          weekday: number;
+          is_day_off: boolean;
+          morning_from: string | null;
+          morning_to: string | null;
+          evening_from: string | null;
+          evening_to: string | null;
+          created_by: string;
+          created_at: string;
+          cancelled_at: string | null;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       razorpay_test_booking_holds: {
         Row: {
           booking_id: string;
@@ -999,6 +1019,55 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      admin_workforce_capacity: {
+        Args: { p_date: string };
+        Returns: { cook_id: string; capacity: Json }[];
+      };
+      admin_workforce_bookability: {
+        Args: {
+          p_booking_id: string;
+          p_date: string;
+          p_occurrence_id: string | null;
+        };
+        Returns: { cook_id: string }[];
+      };
+      admin_workforce_requests: {
+        Args: { p_date: string };
+        Returns: {
+          booking_id: string;
+          occurrence_id: string | null;
+          start_time: string;
+          end_time: string;
+        }[];
+      };
+      preview_cook_availability_override: {
+        Args: {
+          p_cook_id: string;
+          p_replace_id: string | null;
+          p_proposed: Json;
+        };
+        Returns: Json;
+      };
+      save_cook_availability_override: {
+        Args: {
+          p_cook_id: string;
+          p_actor_id: string;
+          p_replace_id: string | null;
+          p_proposed: Json;
+        };
+        Returns: Json;
+      };
+      update_cook_workforce_availability: {
+        Args: {
+          p_service_postal_codes: string[];
+          p_available_weekdays: number[];
+          p_available_from: string;
+          p_available_to: string;
+          p_evening_from: string;
+          p_evening_to: string;
+        };
+        Returns: Json;
+      };
       admin_record_quote_breakdown_observation: {
         Args: {
           p_request_id: string;

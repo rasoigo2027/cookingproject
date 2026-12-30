@@ -271,27 +271,64 @@ column; otherwise the application will request schema that no longer exists.
 Dropping the column loses primary choices and requires restoring them from the
 backup. The previous coverage table and booking data must be retained.
 
-The workforce view uses current confirmed bookings and saved split windows to
-show whole-hour availability and scheduled cooking-time utilization. A booking
-anywhere makes its assigned cook unavailable for that hour, even if the cook
-is viewing a different locality. Approved leave is counted separately from
-otherwise-free capacity lost, so existing bookings are not double-counted.
-The view uses current windows for past dates, does not check PIN readiness,
-document verification, travel or buffers, and is not an allocation guarantee.
-Cooks without an active locality selection are shown only in the
-all-localities view. Locality counts can overlap and must not be summed.
+Phase 2 workforce reporting uses `admin_workforce_capacity` and the shared SQL
+date resolver, visit projection and workload gate used by allocation. Dated
+weekday overrides take precedence over the weekly split windows; a dated day
+off or weekly off has no capacity. Windows retain the morning/evening boundaries
+and eight-hour maximum. Approved leave intervals are unioned before subtraction;
+pending and rejected leave do not reduce capacity. Net daily capacity is capped
+at 480 minutes. Utilization includes cooking, one saved directed travel leg
+between consecutive visits and one configured buffer per visit. A missing route
+is unknown capacity, never zero travel. Staffing reserve adds no visit minutes.
+Legacy parents, date-specific assignments and normalized occurrences retain
+their existing reservation and history boundaries.
+
+General whole-hour free capacity is not request-specific bookability. Core
+eligibility checks active profiles, active primary locality membership and
+approved/current documents. `admin_workforce_bookability` invokes the existing
+composed SQL matcher for a selected booking/date/explicit occurrence context,
+including PIN readiness, coverage, cuisine, duration, working windows, overlaps,
+leave, travel and workload. Without a request context, bookability is not checked.
+Cooks without active locality selections appear only in the all-localities view;
+locality counts can overlap and must not be summed. Historical weekly edits made
+before dated availability was introduced cannot be reconstructed.
 
 The admin Workforce page is organized around the selected India-local service
-date, not the booking creation date. Four primary cards summarize the selected
-hour, and the hourly availability chart uses separate free/booked bars on a
+date, not the booking creation date. Six cards distinguish free, core-eligible,
+request-bookable, assigned, on-leave and unavailable cooks. The hourly availability chart uses separate free/booked bars on a
 shared scale; selecting a chart row preserves the date, locality and meal
 filters. Cook cards put currently booked cooks first and show reservation
-times and saved-window utilization. Leave and booked counts may overlap.
+times and cooking/travel/buffer utilization against net capacity. Status counts
+can overlap; booked or on-leave cooks can also be unavailable.
 Reconciliation and planning settings are expandable below the operating view;
 individual-visit conflicts expand automatically when detected. The hiring
 forecast remains unavailable and is explicitly labelled as not connected to
-booking history. These are presentation changes only; authorization, queries,
-reservation rules and allocation are unchanged.
+booking history. The dated availability editor previews affected confirmed visits
+with booking/occurrence identifiers before saving. Saves lock the same cook row
+as allocation and recheck conflicts. Conflicting changes are rejected and audited;
+no booking is cancelled, changed or reassigned. Weekly edits use an audited
+wrapper around the existing cook availability RPC and the same conflict guard.
+
+The ordered Phase 2 migrations are
+`20261231000100_unified_workforce_availability.sql`,
+`20261231000200_workforce_allocation_integration.sql` and
+`20261231000300_workforce_availability_changes.sql`. They add
+`cook_availability_overrides` and immutable `cook_availability_change_events`,
+shared capacity/eligibility helpers, request-context RPCs and guarded edit RPCs.
+Cook RLS permits reading only their own dated overrides; admin operations use
+authorized server actions and service-role-only RPCs. They require the existing
+occurrence, leave, document, locality, travel and workload migrations first.
+Existing `before_*` matcher layers remain active composition, not a second engine.
+Known-schedule recurring workload witnesses check finite exceptions and stable
+weekly/monthly patterns without creating occurrences or forecasting demand.
+These migrations have been rehearsed in an isolated test database; staging
+application and migration status must be verified separately at deployment.
+
+Targeted validation: `supabase/tests/unified_workforce.test.sql` runs rollback-only
+pgTAP checks. `tests/integration/workforce-availability-concurrency.mjs` requires
+an explicitly session-labelled, no-network private container and verifies both
+assignment/edit lock orders using the actual blocking backend PID. Neither test
+is a staging-conformance check; do not run fixture tests against staging.
 
 The configurable-service-duration migration adds individually enabled 90, 105,
 and 120 minute choices, all disabled initially. The existing party-size
@@ -346,7 +383,9 @@ are used. Open exceptions appear under admin subscriptions and can be
 reassigned using the existing workflow; confirmed bookings are not cancelled.
 Job failures must be monitored through `cron.job_run_details`. The database
 must support and preload `pg_cron`; a stopped scheduler cannot provide timely
-revalidation.
+revalidation. Staging conformance found this job inactive. Phase 2 does not enable
+or execute recurring revalidation; ongoing recurring rechecks remain a later-phase
+dependency, not a validated Phase 2 capability.
 
 Apply `20261227000100_configurable_service_durations.sql` only with explicit
 approval after earlier migrations and alongside the matching application
@@ -364,8 +403,10 @@ service-role-only transactional function. These settings do not restrict
 booking times or remove cooks from booking allocation. The dashboard reports
 insufficient forecast data; the settings do not yet provide a forecast, verify
 documents or make availability travel-aware. The required hiring
-calculation is `ceil(projected peak / (1 - reserve))` when reliable demand and
+calculation is `ceil(projected peak * (1 + reserve))` when reliable demand and
 eligible-cook counts exist.
+At the approved 20% reserve this is `ceil(demand * 1.20)`; additional hiring is
+`max(0, required_cooks - available_cooks)`. The reserve is not a daily workload buffer.
 
 Apply `20261226000600_workforce_planning_settings.sql` only after earlier
 migrations, with explicit approval. It has been tested only in a disposable

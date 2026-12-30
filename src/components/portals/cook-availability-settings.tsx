@@ -5,11 +5,31 @@ import { CalendarDays, LoaderCircle, Save } from "lucide-react";
 import { updateCookAvailability } from "@/app/actions/cook-portal";
 import { cookWeekdays } from "@/lib/validation/cook-application";
 import type { Database } from "@/types/database";
+import { AvailabilityConflicts } from "@/components/portals/availability-conflicts";
+import { formatTimeInIndia } from "@/lib/format-time";
 
 type CookProfile = Database["public"]["Tables"]["cook_profiles"]["Row"];
+type DatedOverride =
+  Database["public"]["Tables"]["cook_availability_overrides"]["Row"];
+
+function datedHours(override: DatedOverride) {
+  if (override.is_day_off) return "Day off";
+  if (
+    !override.morning_from ||
+    !override.morning_to ||
+    !override.evening_from ||
+    !override.evening_to
+  ) {
+    throw new Error(
+      "Dated working hours are incomplete. Refresh and contact admin.",
+    );
+  }
+  return `${formatTimeInIndia(override.morning_from)}–${formatTimeInIndia(override.morning_to)} · ${formatTimeInIndia(override.evening_from)}–${formatTimeInIndia(override.evening_to)}`;
+}
 
 export function CookAvailabilitySettings({
   profile,
+  overrides = [],
 }: {
   profile: Pick<
     CookProfile,
@@ -20,6 +40,7 @@ export function CookAvailabilitySettings({
     | "evening_available_from"
     | "evening_available_to"
   >;
+  overrides?: readonly DatedOverride[];
 }) {
   const [state, action, pending] = useActionState(updateCookAvailability, {});
   const [postalCodes, setPostalCodes] = useState(
@@ -53,7 +74,8 @@ export function CookAvailabilitySettings({
           <h2 className="font-serif text-2xl">Service availability</h2>
           <p className="text-muted-foreground mt-1 text-sm leading-relaxed">
             Set two windows on your working days, with up to 8 hours in total.
-            Confirmed bookings will not change.
+            Changes that conflict with confirmed bookings are rejected. Dated
+            availability set by an admin takes priority over these weekly hours.
           </p>
         </div>
       </div>
@@ -69,6 +91,33 @@ export function CookAvailabilitySettings({
         >
           {state.message}
         </p>
+      )}
+      <AvailabilityConflicts conflicts={state.conflicts ?? []} />
+      {overrides.length > 0 && (
+        <section
+          aria-label="Dated availability set by admin"
+          className="bg-muted rounded-xl p-4 text-sm"
+        >
+          <h3 className="font-bold">Dated availability set by admin</h3>
+          <p className="text-muted-foreground mt-1">
+            These dates take priority over your weekly hours. Contact admin if a
+            change is needed.
+          </p>
+          <ul className="mt-3 space-y-3">
+            {overrides.map((override) => (
+              <li key={override.id}>
+                <p className="font-semibold">
+                  {override.valid_from} to {override.valid_until} ·{" "}
+                  {
+                    cookWeekdays.find(({ value }) => value === override.weekday)
+                      ?.label
+                  }
+                </p>
+                <p>{datedHours(override)}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {!profile.evening_available_from && state.status !== "success" && (
         <p

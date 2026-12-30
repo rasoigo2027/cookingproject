@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(22);
+select plan(23);
 
 insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
 values
@@ -52,7 +52,7 @@ insert into public.customer_bookings
 values ('e2000000-0000-4000-8000-000000000002',
   'e2000000-0000-4000-8000-000000000003',
   'e2000000-0000-4000-8000-000000000001', 'Split Test Cook',
-  'one_time', (now() at time zone 'Asia/Kolkata')::date + 1,
+  'one_time', (now() at time zone 'Asia/Kolkata')::date - 1,
   '13:00', '14:00', 'choose');
 
 update public.workforce_meal_windows
@@ -78,10 +78,22 @@ select throws_ok($$select public.create_customer_booking_with_menu_and_party_siz
   'Booking creation rejects unconfigured cooks');
 
 select set_config('request.jwt.claim.sub', 'e2000000-0000-4000-8000-000000000001', true);
+savepoint protected_visit;
+reset role;
+update public.customer_bookings
+set service_date = (now() at time zone 'Asia/Kolkata')::date + 1
+where cook_id = 'e2000000-0000-4000-8000-000000000001';
+set local role authenticated;
+select throws_ok($$select public.update_cook_availability(
+  array['444444'], array[1,2,3,4,5,6,7]::smallint[],
+  '08:00', '12:00', '16:00', '20:00'
+)$$, 'P2001', 'Availability conflicts with confirmed visits',
+  'Weekly edits cannot invalidate a future confirmed visit');
+rollback to savepoint protected_visit;
 select lives_ok($$select public.update_cook_availability(
   array['444444'], array[1,2,3,4,5,6,7]::smallint[],
   '08:00', '12:00', '16:00', '20:00'
-)$$, 'Cook can save eight hours despite an existing visit outside the windows');
+)$$, 'Cook can save eight hours without changing historical visits');
 select throws_ok($$select public.update_cook_availability(
   array['444444'], array[1,2,3,4,5,6,7]::smallint[],
   '08:00', '12:00', '16:00', '20:01'

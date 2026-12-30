@@ -49,17 +49,22 @@ describe("workforce planning settings", () => {
   it("applies reserve to projected demand without discounting eligible cooks", () => {
     expect(calculateHiringRecommendation(40, 35, 20)).toEqual({
       status: "AVAILABLE",
-      required: 50,
-      additional: 15,
+      required: 48,
+      additional: 13,
     });
     expect(calculateHiringRecommendation(40, 60, 20)).toEqual({
       status: "AVAILABLE",
-      required: 50,
+      required: 48,
       additional: 0,
     });
     expect(calculateHiringRecommendation(null, 35, 20)).toEqual({
       status: "INSUFFICIENT_DATA",
     });
     expect(() => calculateHiringRecommendation(40, 35, 100)).toThrow();
+    expect(calculateHiringRecommendation(1, 1, 20)).toEqual({
+      status: "AVAILABLE",
+      required: 2,
+      additional: 1,
+    });
   });
 });

@@ -8,7 +8,10 @@ const availabilityShape = cookApplicationSchema.shape;
 
 export const cookLocalitiesSchema = z
   .object({
-    serviceAreaIds: z.array(z.uuid()).min(1).max(100)
+    serviceAreaIds: z
+      .array(z.uuid())
+      .min(1)
+      .max(100)
       .refine((ids) => new Set(ids).size === ids.length),
     primaryId: z.uuid(),
   })
@@ -31,10 +34,8 @@ export const cookSkillsUpdateSchema = z.object({
   ),
 });
 
-export const cookAvailabilityUpdateSchema = z
+export const cookAvailabilityWindowsSchema = z
   .object({
-    servicePostalCodes: availabilityShape.servicePostalCodes,
-    availableWeekdays: availabilityShape.availableWeekdays,
     availableFrom: availabilityShape.availableFrom,
     availableTo: availabilityShape.availableTo,
     eveningFrom: availabilityShape.availableFrom,
@@ -83,6 +84,12 @@ export const cookAvailabilityUpdateSchema = z
       }
     },
   );
+
+export const cookAvailabilityUpdateSchema =
+  cookAvailabilityWindowsSchema.safeExtend({
+    servicePostalCodes: availabilityShape.servicePostalCodes,
+    availableWeekdays: availabilityShape.availableWeekdays,
+  });
 
 export type CookProfileUpdate = z.infer<typeof cookProfileUpdateSchema>;
 export type CookSkillsUpdate = z.infer<typeof cookSkillsUpdateSchema>;

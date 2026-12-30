@@ -247,6 +247,10 @@ select is((select count(*)::int from public.find_available_cooks(
  'a recurring request checks the actual nearest visit on one-time booking dates');
 
 reset role;
+delete from public.customer_bookings
+where customer_id = 'f1000000-0000-4000-8000-000000000001'
+  and schedule_type = 'one_time'
+  and service_date >= (select day from travel_series_start);
 insert into public.customer_bookings
  (id, customer_id, address_id, cook_id, cook_name, party_size, schedule_type,
   subscription_start_date, weekdays, start_time, end_time, assignment_mode)

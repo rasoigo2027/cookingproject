@@ -2,12 +2,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
+import type { WorkforceCapacity } from "@/lib/validation/workforce-availability";
 
 const loadWorkforceData = vi.hoisted(() => vi.fn());
 const loadWorkforcePlanningSettings = vi.hoisted(() => vi.fn());
+const loadWorkforceBookability = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/database/workforce", () => ({
   loadWorkforceData,
   loadWorkforcePlanningSettings,
+  loadWorkforceBookability,
 }));
 vi.mock("@/app/actions/customer-sign-out", () => ({ signOutPortal: vi.fn() }));
 vi.mock("@/app/actions/admin-cook-localities", () => ({
@@ -19,11 +22,42 @@ vi.mock("@/app/actions/cook-portal", () => ({
 vi.mock("@/app/actions/admin-workforce-settings", () => ({
   updateWorkforceSettings: vi.fn(),
 }));
+vi.mock("@/app/actions/workforce-availability", () => ({
+  previewWorkforceAvailability: vi.fn(),
+  saveWorkforceAvailability: vi.fn(),
+}));
 
 import { AdminWorkforce } from "@/components/portals/admin-workforce";
 
 const admin = {} as SupabaseClient<Database>;
 const areaId = "e3000000-0000-4000-8000-000000000001";
+const capacity: WorkforceCapacity = {
+  cook_id: "cook-1",
+  source: "weekly",
+  configured: true,
+  working_day: true,
+  eligible: true,
+  shifts: [
+    { start: "2030-01-05T08:00:00+05:30", end: "2030-01-05T12:00:00+05:30" },
+    { start: "2030-01-05T16:00:00+05:30", end: "2030-01-05T20:00:00+05:30" },
+  ],
+  leave: [],
+  visits: [],
+  busy: [],
+  capacity_minutes: 480,
+  cooking_minutes: 0,
+  travel_minutes: 0,
+  buffer_minutes: 0,
+  total_minutes: 0,
+  workload_known: true,
+  schedule_conflict: false,
+  within_capacity: true,
+};
+const operational = {
+  capacities: new Map([["cook-1", capacity]]),
+  availabilityOverrides: [],
+  requests: [],
+};
 
 describe("admin workforce view", () => {
   beforeEach(() => {
@@ -47,6 +81,7 @@ describe("admin workforce view", () => {
     });
     loadWorkforceData.mockReset();
     loadWorkforceData.mockResolvedValue({
+      ...operational,
       cooks: [
         {
           id: "cook-1",
@@ -58,6 +93,7 @@ describe("admin workforce view", () => {
           available_to: "12:00:00",
           evening_available_from: "16:00:00",
           evening_available_to: "20:00:00",
+          primary_service_area_id: areaId,
         },
       ],
       bookings: [],
@@ -150,6 +186,34 @@ describe("admin workforce view", () => {
 
   it("shows assigned occurrence demand separately from unassigned proposals", async () => {
     loadWorkforceData.mockResolvedValue({
+      ...operational,
+      capacities: new Map([
+        [
+          "cook-1",
+          {
+            ...capacity,
+            visits: [
+              {
+                start: "2030-01-05T09:00:00+05:30",
+                end: "2030-01-05T10:30:00+05:30",
+                booking_id: "booking",
+                occurrence_id: "visit-1",
+                source: "scheduled",
+              },
+            ],
+            busy: [
+              {
+                start: "2030-01-05T09:00:00+05:30",
+                end: "2030-01-05T10:30:00+05:30",
+                kind: "cooking",
+              },
+            ],
+            cooking_minutes: 90,
+            buffer_minutes: 10,
+            total_minutes: 100,
+          },
+        ],
+      ]),
       cooks: [
         {
           id: "cook-1",
@@ -244,6 +308,7 @@ describe("admin workforce view", () => {
 
   it("explains when no active localities are configured", async () => {
     loadWorkforceData.mockResolvedValue({
+      ...operational,
       cooks: [],
       bookings: [],
       occurrences: [],
@@ -263,6 +328,55 @@ describe("admin workforce view", () => {
 
   it("shows approved-leave counts, capacity impact and existing booking conflicts", async () => {
     loadWorkforceData.mockResolvedValue({
+      ...operational,
+      capacities: new Map([
+        [
+          "cook-1",
+          {
+            ...capacity,
+            capacity_minutes: 420,
+            cooking_minutes: 60,
+            buffer_minutes: 10,
+            total_minutes: 70,
+            leave: [
+              {
+                start: "2030-01-05T09:30:00+05:30",
+                end: "2030-01-05T10:30:00+05:30",
+              },
+            ],
+            visits: [
+              {
+                start: "2030-01-05T09:00:00+05:30",
+                end: "2030-01-05T10:00:00+05:30",
+                occurrence_id: null,
+                booking_id: "legacy",
+                source: "scheduled",
+              },
+            ],
+            busy: [
+              {
+                start: "2030-01-05T09:00:00+05:30",
+                end: "2030-01-05T10:00:00+05:30",
+                kind: "cooking",
+              },
+            ],
+          },
+        ],
+        [
+          "cook-2",
+          {
+            ...capacity,
+            cook_id: "cook-2",
+            capacity_minutes: 420,
+            leave: [
+              {
+                start: "2030-01-05T09:30:00+05:30",
+                end: "2030-01-05T10:30:00+05:30",
+              },
+            ],
+          },
+        ],
+      ]),
       cooks: [
         {
           id: "cook-1",
@@ -340,7 +454,7 @@ describe("admin workforce view", () => {
       schedules.indexOf("Alpha cook on leave"),
     );
     expect(schedules).toContain('role="meter"');
-    expect(schedules).toContain('aria-valuenow="13"');
+    expect(schedules).toContain('aria-valuenow="17"');
     const reservations = schedules
       .split('aria-label="Zulu booked cook: reservations"')[1]
       .split("</ul>")[0];

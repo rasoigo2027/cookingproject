@@ -1,5 +1,6 @@
 import { getNextCookVisit } from "@/lib/cook-schedule";
 import type { Database } from "@/types/database";
+import type { WorkforceCapacity } from "@/lib/validation/workforce-availability";
 
 type Cook = Database["public"]["Tables"]["cook_profiles"]["Row"];
 type Booking = Database["public"]["Tables"]["customer_bookings"]["Row"];
@@ -146,6 +147,7 @@ function coveredMilliseconds(intervals: Interval[]) {
   return total + (previous ? previous.end - previous.start : 0);
 }
 
+// Legacy projection only; operational reporting uses projectWorkforceCapacity.
 export function calculateWorkforceDay(
   date: string,
   cooks: readonly WorkforceCook[],
@@ -262,8 +264,63 @@ export function calculateWorkforceDay(
     });
 }
 
+export function projectWorkforceCapacity(
+  cooks: readonly WorkforceCook[],
+  coverage: ReadonlyMap<string, readonly string[]>,
+  areaId: string | null,
+  capacities: ReadonlyMap<string, WorkforceCapacity>,
+) {
+  const intervals = (values: { start: string; end: string }[]) =>
+    values.map(({ start, end }) => ({
+      start: Date.parse(start),
+      end: Date.parse(end),
+    }));
+  return cooks
+    .filter(
+      (cook) =>
+        areaId === null || (coverage.get(cook.id) ?? []).includes(areaId),
+    )
+    .map((cook) => {
+      const capacity = capacities.get(cook.id);
+      if (!capacity)
+        throw new Error(
+          "Operational capacity is missing for a cook. Refresh and retry.",
+        );
+      const visits = capacity.visits.map((visit): Interval => ({
+        start: Date.parse(visit.start),
+        end: Date.parse(visit.end),
+        ...(visit.occurrence_id ? { occurrenceId: visit.occurrence_id } : {}),
+      }));
+      return {
+        cook,
+        capacity,
+        configured: capacity.configured,
+        workingDay: capacity.working_day,
+        shifts: intervals(capacity.shifts),
+        visits,
+        leave: intervals(capacity.leave),
+        occurrenceOverlap: visits.some((visit, index) =>
+          visits.some(
+            (other, otherIndex) =>
+              otherIndex > index &&
+              (visit.occurrenceId || other.occurrenceId) &&
+              overlap(visit, other),
+          ),
+        ),
+        utilization:
+          capacity.capacity_minutes > 0 && capacity.total_minutes !== null
+            ? Math.round(
+                (capacity.total_minutes / capacity.capacity_minutes) * 100,
+              )
+            : null,
+      };
+    });
+}
+
 export function workforceHour(
-  workforce: ReturnType<typeof calculateWorkforceDay>,
+  workforce: readonly (ReturnType<typeof calculateWorkforceDay>[number] & {
+    capacity?: WorkforceCapacity;
+  })[],
   date: string,
   hour: number,
 ) {
@@ -283,14 +340,34 @@ export function workforceHour(
       entry.shifts.some(
         (shift) => shift.start <= slot.start && shift.end >= slot.end,
       ) &&
-      !entry.visits.some((visit) => overlap(visit, slot)),
+      !(entry.capacity
+        ? entry.capacity.busy.some((interval) =>
+            overlap(
+              {
+                start: Date.parse(interval.start),
+                end: Date.parse(interval.end),
+              },
+              slot,
+            ),
+          )
+        : entry.visits.some((visit) => overlap(visit, slot))),
   );
   const leaveImpact = otherwiseAvailable.filter((entry) =>
     entry.leave.some((interval) => overlap(interval, slot)),
   );
   const available = otherwiseAvailable.filter(
-    (entry) => !entry.leave.some((interval) => overlap(interval, slot)),
+    (entry) =>
+      !entry.leave.some((interval) => overlap(interval, slot)) &&
+      (!entry.capacity ||
+        (entry.capacity.within_capacity &&
+          entry.capacity.total_minutes !== null &&
+          entry.capacity.capacity_minutes - entry.capacity.total_minutes >=
+            60)),
   );
+  const eligible = available.filter(
+    (entry) => entry.capacity?.eligible === true,
+  );
+  const unavailable = workforce.filter((entry) => !available.includes(entry));
   const events = workforce.flatMap((entry) =>
     entry.visits
       .filter((visit) => overlap(visit, slot))
@@ -326,6 +403,8 @@ export function workforceHour(
   return {
     assigned,
     available,
+    eligible,
+    unavailable,
     onLeave,
     leaveImpact,
     peakConcurrent,

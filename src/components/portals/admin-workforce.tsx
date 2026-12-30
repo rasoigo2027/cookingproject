@@ -5,14 +5,16 @@ import { PortalShell } from "@/components/portals/portal-shell";
 import { WorkforceOfflineNotice } from "@/components/portals/workforce-offline-notice";
 import { CookServiceAreaSettings } from "@/components/portals/cook-service-area-settings";
 import { AdminWorkforceSettings } from "@/components/portals/admin-workforce-settings";
+import { WorkforceAvailabilityEditor } from "@/components/portals/workforce-availability-editor";
 import {
   loadWorkforceData,
   loadWorkforcePlanningSettings,
+  loadWorkforceBookability,
 } from "@/lib/database/workforce";
 import { getIndiaDateKey } from "@/lib/cook-schedule";
 import { formatTimeInIndia } from "@/lib/format-time";
 import {
-  calculateWorkforceDay,
+  projectWorkforceCapacity,
   summarizeOccurrenceDemand,
   workforceHour,
 } from "@/lib/workforce";
@@ -57,10 +59,13 @@ export async function AdminWorkforce({
   const rawHour = first(params.hour) ?? "9";
   const areaId = first(params.area) || null;
   const hour = Number(rawHour);
+  const requestId = first(params.request) || null;
   if (
     !z.iso.date().safeParse(date).success ||
     !/^(?:[6-9]|1[0-9]|20)$/.test(rawHour) ||
-    (areaId !== null && !z.uuid().safeParse(areaId).success)
+    (areaId !== null && !z.uuid().safeParse(areaId).success) ||
+    (requestId !== null &&
+      !/^(?:legacy|occurrence):[0-9a-f-]{36}$/i.test(requestId))
   ) {
     return <InvalidFilters />;
   }
@@ -68,12 +73,13 @@ export async function AdminWorkforce({
   const [
     {
       cooks,
-      bookings,
       areas,
       coverage,
-      leave,
       occurrences,
       occurrenceConflicts,
+      capacities,
+      availabilityOverrides,
+      requests,
     },
     planningSettings,
   ] = await Promise.all([
@@ -100,15 +106,30 @@ export async function AdminWorkforce({
     areaIds.push(entry.service_area_id);
     coverageByCook.set(entry.cook_id, areaIds);
   }
-  const workforce = calculateWorkforceDay(
-    date,
+  const workforce = projectWorkforceCapacity(
     cooks,
-    bookings,
     coverageByCook,
     areaId,
-    leave,
-    occurrences,
+    capacities,
   );
+  const requestKey = (request: {
+    booking_id: string;
+    occurrence_id: string | null;
+  }) =>
+    request.occurrence_id
+      ? `occurrence:${request.occurrence_id}`
+      : `legacy:${request.booking_id}`;
+  const selectedRequest = requests.find(
+    (request) => requestKey(request) === requestId,
+  );
+  if (requestId !== null && !selectedRequest) return <InvalidFilters />;
+  const bookableCooks = selectedRequest
+    ? new Set(
+        (await loadWorkforceBookability(admin, date, selectedRequest)).map(
+          ({ cook_id }) => cook_id,
+        ),
+      )
+    : null;
   const selected = workforceHour(workforce, date, hour);
   const occurrenceDemand = summarizeOccurrenceDemand(
     occurrences,
@@ -190,6 +211,7 @@ export async function AdminWorkforce({
       meal: mealId,
     });
     if (areaId) query.set("area", areaId);
+    if (requestId && serviceDate === date) query.set("request", requestId);
     return `/admin/workforce?${query}`;
   };
   const timeFormatter = new Intl.DateTimeFormat("en-GB", {
@@ -343,7 +365,7 @@ export async function AdminWorkforce({
 
       <section
         aria-label={`Workforce for ${period(hour)}`}
-        className="mt-6 grid grid-cols-2 gap-3 xl:grid-cols-4"
+        className="mt-6 grid grid-cols-2 gap-3 xl:grid-cols-3"
       >
         {[
           {
@@ -351,7 +373,21 @@ export async function AdminWorkforce({
             value: selected.available.length,
             icon: ChefHat,
             tone: "bg-sage-soft text-primary",
-            note: "Available to plan",
+            note: "Working time and residual daily capacity",
+          },
+          {
+            label: "Eligible and free for the hour",
+            value: selected.eligible.length,
+            icon: ChefHat,
+            tone: "bg-sage-soft text-primary",
+            note: "Primary locality and approved documents",
+          },
+          {
+            label: "Unavailable for the full hour",
+            value: selected.unavailable.length,
+            icon: Clock3,
+            tone: "bg-muted text-foreground",
+            note: "Includes booked, off, leave and inactive cooks",
           },
           {
             label: "Booked during the hour",
@@ -388,9 +424,72 @@ export async function AdminWorkforce({
         ))}
       </section>
       <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
-        Planning availability only. PIN readiness, document verification and
-        travel checks are not included.
+        General availability includes dated working hours, leave, cooking, saved
+        travel, buffers and remaining daily capacity. Eligibility adds
+        primary-locality and document checks; only the request-specific check
+        below establishes bookability.
       </p>
+      <section
+        className="rg-card mt-6 p-5"
+        aria-labelledby="request-bookability"
+      >
+        <h2 id="request-bookability" className="font-serif text-2xl">
+          Request-specific bookability
+        </h2>
+        <p className="text-muted-foreground mt-2 text-sm">
+          Check an existing future visit using its actual address, cuisine,
+          start time and duration. SQL also checks locality, assignments,
+          travel, leave and workload. This does not assign or change a booking.
+          Counts apply to the selected request, not the chart hour.
+        </p>
+        <form method="get" className="mt-4 flex flex-wrap items-end gap-3">
+          <input type="hidden" name="date" value={date} />
+          <input type="hidden" name="hour" value={rawHour} />
+          <input type="hidden" name="meal" value={mealId} />
+          {areaId && <input type="hidden" name="area" value={areaId} />}
+          <label
+            htmlFor="workforce-request"
+            className="min-w-0 flex-1 text-sm font-bold"
+          >
+            Future request on this date
+            <select
+              id="workforce-request"
+              name="request"
+              className="rg-field mt-2"
+              defaultValue={requestId ?? ""}
+            >
+              <option value="">Not checked — choose a request</option>
+              {requests.map((request) => (
+                <option key={requestKey(request)} value={requestKey(request)}>
+                  {request.occurrence_id ? "Visit" : "Legacy booking"}{" "}
+                  {(request.occurrence_id ?? request.booking_id).slice(0, 8)} ·{" "}
+                  {formatTimeInIndia(request.start_time)}–
+                  {formatTimeInIndia(request.end_time)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="rg-action rg-action--secondary">
+            Check bookability
+          </button>
+        </form>
+        <p className="mt-4 font-semibold" role="status">
+          {bookableCooks === null
+            ? "Bookable cooks: not checked"
+            : `Bookable cooks in this locality view: ${workforce.filter(({ cook }) => bookableCooks.has(cook.id)).length}`}
+        </p>
+        {requests.length === 0 && (
+          <p className="text-muted-foreground mt-2 text-sm">
+            No future requests on this date. Choose a future service date to
+            check an existing request.
+          </p>
+        )}
+      </section>
+      <WorkforceAvailabilityEditor
+        cooks={cooks}
+        overrides={availabilityOverrides}
+        today={getIndiaDateKey(new Date())}
+      />
       {!workforce.some((entry) => entry.visits.length > 0) && (
         <p role="status" className="bg-sage-soft mt-4 rounded-xl p-4 text-sm">
           No confirmed reservations match this service date and locality. Change
@@ -556,34 +655,65 @@ export async function AdminWorkforce({
                           duplicate legacy schedule.
                         </p>
                       )}
+                      <p className="text-muted-foreground mt-2 text-sm">
+                        {entry.capacity.eligible
+                          ? "Core eligibility verified"
+                          : "Core eligibility incomplete"}
+                        {bookableCooks &&
+                          (bookableCooks.has(entry.cook.id)
+                            ? " · Matches selected request"
+                            : " · Not bookable for selected request")}
+                      </p>
                     </div>
                   </div>
                   <p className="text-muted-foreground mt-4 text-sm">
-                    {entry.utilization === null
-                      ? "Utilization unavailable"
-                      : `${entry.utilization}% of saved window booked`}
+                    {entry.capacity.capacity_minutes === 0
+                      ? "No net working capacity"
+                      : entry.utilization === null
+                        ? "Utilization unavailable"
+                        : `${entry.utilization}% of net daily capacity used`}
                   </p>
                   {entry.utilization !== null && (
                     <div
                       role="meter"
-                      aria-label={`${entry.cook.display_name}: saved window booked`}
+                      aria-label={`${entry.cook.display_name}: net daily capacity used`}
                       aria-valuemin={0}
-                      aria-valuemax={100}
+                      aria-valuemax={Math.max(100, entry.utilization)}
                       aria-valuenow={entry.utilization}
                       className="bg-muted mt-2 h-2 overflow-hidden rounded-full"
                     >
                       <div
                         className="bg-accent h-full rounded-full"
-                        style={{ width: `${entry.utilization}%` }}
+                        style={{
+                          width: `${Math.min(100, entry.utilization)}%`,
+                        }}
                       />
                     </div>
                   )}
                   <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
-                    {entry.cook.evening_available_from !== null &&
-                    entry.cook.evening_available_to !== null
-                      ? `Saved windows: ${formatTimeInIndia(entry.cook.available_from)}–${formatTimeInIndia(entry.cook.available_to)} · ${formatTimeInIndia(entry.cook.evening_available_from)}–${formatTimeInIndia(entry.cook.evening_available_to)}`
-                      : "Confirm split working hours to calculate availability."}
+                    {entry.shifts.length > 0
+                      ? `${entry.capacity.source === "dated_override" ? "Dated" : "Weekly"} windows: ${entry.shifts.map((shift) => reservationTime(shift.start, shift.end)).join(" · ")}`
+                      : entry.workingDay
+                        ? "Confirm split working hours to calculate availability."
+                        : "Day off — no working window."}
                   </p>
+                  <p className="text-muted-foreground mt-2 text-sm">
+                    Cooking {Math.round(entry.capacity.cooking_minutes)} min ·
+                    Travel{" "}
+                    {entry.capacity.travel_minutes === null
+                      ? "unknown"
+                      : `${Math.round(entry.capacity.travel_minutes)} min`}{" "}
+                    · Buffer {Math.round(entry.capacity.buffer_minutes)} min
+                    {" · "}Net capacity{" "}
+                    {Math.round(entry.capacity.capacity_minutes)} min
+                  </p>
+                  {(!entry.capacity.workload_known ||
+                    !entry.capacity.within_capacity) && (
+                    <p className="bg-sun-soft mt-2 rounded-lg p-3 text-sm">
+                      Daily capacity or route conflict: not available for
+                      additional work until reviewed.
+                    </p>
+                  )}
                   <div className="border-border mt-4 border-t pt-3">
                     <p className="text-sm font-bold">
                       Reservations on this date
@@ -617,9 +747,11 @@ export async function AdminWorkforce({
         )}
       </section>
       <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
-        Workload shows cooking time within saved windows, excluding travel.
-        Completed individual visits use verified times where available.
-        Reservations outside saved windows still count as booked.
+        Workload includes cooking, one saved travel leg between consecutive
+        visits, and one configured buffer per visit, against leave-adjusted
+        capacity (maximum 480 minutes). The workforce reserve never adds minutes
+        to a visit. Completed individual visits use verified times where
+        available. Reservations outside saved windows still count as booked.
       </p>
 
       <details
@@ -818,10 +950,13 @@ export async function AdminWorkforce({
         <div className="px-5 pb-5">
           <p>
             Localities are chosen by cooks. A cook is free only if their full
-            hour fits a saved window and has no confirmed booking or approved
-            leave during that hour. PIN booking readiness, document
-            verification, travel and buffers are not checked here. Current saved
-            windows are used even for past dates. Customer bookings also require
+            hour fits the date-effective window, has no cooking, travel, buffer
+            or approved leave overlap, and has sufficient remaining daily
+            capacity. Eligibility includes primary locality and document
+            verification. Request-specific bookability comes from the allocation
+            SQL, not the free-hour count. Weekly hours are the fallback where no
+            dated override exists; historical weekly-hour changes before this
+            feature cannot be reconstructed. Customer bookings also require
             matching locality and PIN coverage. Legacy schedules and individual
             visits are both shown conservatively and may represent the same
             reservation. Check overlaps with support. Individual-visit demand

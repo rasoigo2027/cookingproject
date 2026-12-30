@@ -12,6 +12,7 @@ import { PortalShell } from "@/components/portals/portal-shell";
 import { requireCookSession } from "@/lib/supabase/cook-session";
 import { listServiceAreas } from "@/lib/database/service-areas";
 import { loadLeavePages } from "@/lib/database/leave";
+import { getIndiaDateKey } from "@/lib/cook-schedule";
 
 const cookSections = new Set([
   "profile",
@@ -65,16 +66,35 @@ export default async function CookSection({
   }
 
   if (section === "availability") {
-    const [areas, coverage, leave] = await Promise.all([
+    const [areas, coverage, leave, overrides] = await Promise.all([
       listServiceAreas(),
       supabase
         .from("cook_service_areas")
         .select("service_area_id")
         .eq("cook_id", userId),
       loadLeavePages(
-        (from, to) => supabase.from("cook_leave_requests").select("*").eq("cook_id", userId)
-          .order("created_at", { ascending: false }).order("id").range(from, to),
+        (from, to) =>
+          supabase
+            .from("cook_leave_requests")
+            .select("*")
+            .eq("cook_id", userId)
+            .order("created_at", { ascending: false })
+            .order("id")
+            .range(from, to),
         "your leave requests",
+      ),
+      loadLeavePages(
+        (from, to) =>
+          supabase
+            .from("cook_availability_overrides")
+            .select("*")
+            .eq("cook_id", userId)
+            .is("cancelled_at", null)
+            .gte("valid_until", getIndiaDateKey(new Date()))
+            .order("valid_from")
+            .order("id")
+            .range(from, to),
+        "your dated working hours",
       ),
     ]);
     if (coverage.error) {
@@ -84,7 +104,7 @@ export default async function CookSection({
     }
     return (
       <PortalShell kind="cook" section="availability">
-        <CookAvailabilitySettings profile={profile} />
+        <CookAvailabilitySettings profile={profile} overrides={overrides} />
         <CookServiceAreaSettings
           areas={areas}
           selectedIds={coverage.data.map((item) => item.service_area_id)}
@@ -105,10 +125,7 @@ export default async function CookSection({
 
   if (section === "completed-visits") {
     return (
-      <CookCompletedVisits
-        supabase={supabase}
-        searchParams={searchParams}
-      />
+      <CookCompletedVisits supabase={supabase} searchParams={searchParams} />
     );
   }
 

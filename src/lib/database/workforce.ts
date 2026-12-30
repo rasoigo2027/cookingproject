@@ -12,6 +12,8 @@ import {
   planningSettingsSchema,
   timeFromMinutes,
 } from "@/lib/workforce-planning";
+import { workforceCapacitySchema } from "@/lib/validation/workforce-availability";
+import { getIndiaDateKey } from "@/lib/cook-schedule";
 
 const PAGE_SIZE = 500;
 
@@ -49,6 +51,9 @@ export async function loadWorkforceData(
     leave,
     occurrences,
     occurrenceConflicts,
+    capacityRows,
+    availabilityOverrides,
+    requests,
   ] = await Promise.all([
     loadPages<WorkforceCook & { primary_service_area_id: string | null }>(
       (from, to) =>
@@ -143,6 +148,31 @@ export async function loadWorkforceData(
           .range(from, to),
       "individual visit conflicts",
     ),
+    loadPages(
+      (from, to) =>
+        admin.rpc("admin_workforce_capacity", { p_date: date }).range(from, to),
+      "operational workforce capacity",
+    ),
+    loadPages<
+      Database["public"]["Tables"]["cook_availability_overrides"]["Row"]
+    >(
+      (from, to) =>
+        admin
+          .from("cook_availability_overrides")
+          .select("*")
+          .is("cancelled_at", null)
+          .gte("valid_until", getIndiaDateKey(new Date()))
+          .order("cook_id")
+          .order("valid_from")
+          .order("id")
+          .range(from, to),
+      "dated availability",
+    ),
+    loadPages(
+      (from, to) =>
+        admin.rpc("admin_workforce_requests", { p_date: date }).range(from, to),
+      "bookability requests",
+    ),
   ]);
   const legacyParentIds = new Set<string>();
   for (let offset = 0; offset < bookings.length; offset += PAGE_SIZE) {
@@ -150,7 +180,10 @@ export async function loadWorkforceData(
     const retained = await loadPages(
       (from, to) =>
         admin
-          .rpc("admin_workforce_legacy_parent_ids", { p_booking_ids: ids, p_date: date })
+          .rpc("admin_workforce_legacy_parent_ids", {
+            p_booking_ids: ids,
+            p_date: date,
+          })
           .range(from, to),
       "legacy parent reservations",
     );
@@ -168,6 +201,16 @@ export async function loadWorkforceData(
     leave,
     occurrences,
     occurrenceConflicts,
+    capacities: new Map(
+      capacityRows.map(({ cook_id, capacity }) => {
+        const parsed = workforceCapacitySchema.parse(capacity);
+        if (parsed.cook_id !== cook_id)
+          throw new Error("Workforce capacity belongs to a different cook.");
+        return [cook_id, parsed];
+      }),
+    ),
+    availabilityOverrides,
+    requests,
   };
 }
 
@@ -190,6 +233,7 @@ export async function loadWorkforcePlanningSettings(
       cause: windowResult.error ?? reserveResult.error,
     });
   }
+
   const windows = windowResult.data.map((window) => ({
     id: window.id,
     start: timeFromMinutes(window.start_minute),
@@ -209,4 +253,22 @@ export async function loadWorkforcePlanningSettings(
       return { ...window, label };
     }),
   };
+}
+
+export async function loadWorkforceBookability(
+  admin: SupabaseClient<Database>,
+  date: string,
+  request: { booking_id: string; occurrence_id: string | null },
+) {
+  return loadPages(
+    (from, to) =>
+      admin
+        .rpc("admin_workforce_bookability", {
+          p_booking_id: request.booking_id,
+          p_occurrence_id: request.occurrence_id,
+          p_date: date,
+        })
+        .range(from, to),
+    "request-specific bookability",
+  );
 }

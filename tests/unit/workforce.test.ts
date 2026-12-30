@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   calculateWorkforceDay,
+  projectWorkforceCapacity,
   applyWorkforceAssignments,
   summarizeOccurrenceDemand,
   workforceHour,
@@ -10,6 +11,53 @@ import {
   type WorkforceOccurrence,
 } from "@/lib/workforce";
 import { calculateHiringRecommendation } from "@/lib/workforce-planning";
+import type { WorkforceCapacity } from "@/lib/validation/workforce-availability";
+
+const operationalCapacity: WorkforceCapacity = {
+  cook_id: "cook-1",
+  source: "dated_override",
+  configured: true,
+  working_day: true,
+  eligible: true,
+  shifts: [
+    { start: "2030-01-05T08:00:00+05:30", end: "2030-01-05T14:00:00+05:30" },
+  ],
+  leave: [],
+  visits: [
+    {
+      start: "2030-01-05T08:00:00+05:30",
+      end: "2030-01-05T09:00:00+05:30",
+      booking_id: "booking",
+      occurrence_id: null,
+      source: "scheduled",
+    },
+  ],
+  busy: [
+    {
+      start: "2030-01-05T08:00:00+05:30",
+      end: "2030-01-05T09:00:00+05:30",
+      kind: "cooking",
+    },
+    {
+      start: "2030-01-05T09:00:00+05:30",
+      end: "2030-01-05T10:00:00+05:30",
+      kind: "travel",
+    },
+    {
+      start: "2030-01-05T10:00:00+05:30",
+      end: "2030-01-05T11:00:00+05:30",
+      kind: "buffer",
+    },
+  ],
+  capacity_minutes: 360,
+  cooking_minutes: 60,
+  travel_minutes: 60,
+  buffer_minutes: 60,
+  total_minutes: 180,
+  workload_known: true,
+  schedule_conflict: false,
+  within_capacity: true,
+};
 
 const cook: WorkforceCook = {
   id: "cook-1",
@@ -35,6 +83,77 @@ const booking: WorkforceBooking = {
 };
 
 describe("workforce day", () => {
+  it("uses SQL operational workload and busy intervals instead of cooking-only availability", () => {
+    const workforce = projectWorkforceCapacity(
+      [cook],
+      new Map(),
+      null,
+      new Map([[cook.id, operationalCapacity]]),
+    );
+    expect(workforce[0].utilization).toBe(50);
+    expect(workforceHour(workforce, "2030-01-05", 9).assigned).toHaveLength(0);
+    expect(workforceHour(workforce, "2030-01-05", 9).available).toHaveLength(0);
+    expect(workforceHour(workforce, "2030-01-05", 10).available).toHaveLength(
+      0,
+    );
+    expect(workforceHour(workforce, "2030-01-05", 11).eligible).toHaveLength(1);
+    const incomplete = projectWorkforceCapacity(
+      [cook],
+      new Map(),
+      null,
+      new Map([[cook.id, { ...operationalCapacity, eligible: false }]]),
+    );
+    expect(workforceHour(incomplete, "2030-01-05", 11).available).toHaveLength(
+      1,
+    );
+    expect(workforceHour(incomplete, "2030-01-05", 11).eligible).toHaveLength(
+      0,
+    );
+  });
+
+  it("does not fall back to weekly hours for dated days off or unknown SQL capacity", () => {
+    const dayOff = projectWorkforceCapacity(
+      [cook],
+      new Map(),
+      null,
+      new Map([
+        [
+          cook.id,
+          {
+            ...operationalCapacity,
+            working_day: false,
+            shifts: [],
+            capacity_minutes: 0,
+            within_capacity: false,
+          },
+        ],
+      ]),
+    );
+    expect(workforceHour(dayOff, "2030-01-05", 11).available).toHaveLength(0);
+    const unknown = projectWorkforceCapacity(
+      [cook],
+      new Map(),
+      null,
+      new Map([
+        [
+          cook.id,
+          {
+            ...operationalCapacity,
+            total_minutes: null,
+            travel_minutes: null,
+            workload_known: false,
+            within_capacity: false,
+          },
+        ],
+      ]),
+    );
+    expect(unknown[0].utilization).toBeNull();
+    expect(workforceHour(unknown, "2030-01-05", 11).available).toHaveLength(0);
+    expect(() =>
+      projectWorkforceCapacity([cook], new Map(), null, new Map()),
+    ).toThrow("Operational capacity is missing");
+  });
+
   it("uses scheduled occurrence intervals without reserving planned or cancelled visits", () => {
     const base: WorkforceOccurrence = {
       id: "occurrence-1",
@@ -206,9 +325,9 @@ describe("workforce day", () => {
       [],
       [{ ...visit, status: "planned" }],
     );
-    expect(workforceHour(laggingStatus, "2030-01-05", 10).assigned).toHaveLength(
-      1,
-    );
+    expect(
+      workforceHour(laggingStatus, "2030-01-05", 10).assigned,
+    ).toHaveLength(1);
   });
 
   it("calculates peak simultaneous visits rather than cooks booked at any point in an hour", () => {
