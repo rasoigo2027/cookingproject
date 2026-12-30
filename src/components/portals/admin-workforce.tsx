@@ -442,7 +442,10 @@ export async function AdminWorkforce({
           travel, leave and workload. This does not assign or change a booking.
           Counts apply to the selected request, not the chart hour.
         </p>
-        <form method="get" className="mt-4 flex flex-wrap items-end gap-3">
+        <form
+          method="get"
+          className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
+        >
           <input type="hidden" name="date" value={date} />
           <input type="hidden" name="hour" value={rawHour} />
           <input type="hidden" name="meal" value={mealId} />
@@ -458,7 +461,7 @@ export async function AdminWorkforce({
               className="rg-field mt-2"
               defaultValue={requestId ?? ""}
             >
-              <option value="">Not checked — choose a request</option>
+              <option value="">Choose a request</option>
               {requests.map((request) => (
                 <option key={requestKey(request)} value={requestKey(request)}>
                   {request.occurrence_id ? "Visit" : "Legacy booking"}{" "}
@@ -469,7 +472,7 @@ export async function AdminWorkforce({
               ))}
             </select>
           </label>
-          <button className="rg-action rg-action--secondary">
+          <button className="rg-action rg-action--secondary sm:shrink-0">
             Check bookability
           </button>
         </form>
