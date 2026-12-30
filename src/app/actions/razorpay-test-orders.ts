@@ -2,6 +2,8 @@
 
 import { z } from "zod";
 import { createRazorpayTestClient } from "@/lib/payments/razorpay-test";
+import { recoverRazorpayTestPayment } from "@/lib/payments/razorpay-test-recovery";
+import { getRazorpayTestPaymentStatus } from "@/lib/payments/razorpay-test-status";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireCustomerSession } from "@/lib/supabase/customer-session";
 
@@ -10,9 +12,14 @@ type OrderResult =
   | { error: string };
 
 const requestSchema = z.strictObject({ bookingId: z.uuid() });
-const providerOrderId = z.string().regex(/^order_[A-Za-z0-9]+$/).max(128);
+const providerOrderId = z
+  .string()
+  .regex(/^order_[A-Za-z0-9]+$/)
+  .max(128);
 
-export async function createRazorpayTestOrder(input: unknown): Promise<OrderResult> {
+export async function createRazorpayTestOrder(
+  input: unknown,
+): Promise<OrderResult> {
   const { userId } = await requireCustomerSession();
   const parsed = requestSchema.safeParse(input);
   if (!parsed.success) return { error: "Check the booking and try again." };
@@ -20,12 +27,28 @@ export async function createRazorpayTestOrder(input: unknown): Promise<OrderResu
   if (!razorpay) return { error: "Test payments are not configured." };
 
   const admin = createAdminClient();
+  const paymentStatus = await getRazorpayTestPaymentStatus(
+    admin,
+    parsed.data.bookingId,
+    userId,
+  );
+  if (paymentStatus !== "unpaid") {
+    return {
+      error:
+        paymentStatus === "verified"
+          ? "This test payment is already verified. Refresh to see its status."
+          : "This test payment needs review. Do not pay again.",
+    };
+  }
   const reserveArgs = {
     p_booking_id: parsed.data.bookingId,
     p_customer_id: userId,
     p_key_id: razorpay.keyId,
   };
-  const reservation = await admin.rpc("reserve_razorpay_test_order", reserveArgs);
+  const reservation = await admin.rpc(
+    "reserve_razorpay_test_order",
+    reserveArgs,
+  );
   const reserved = reservation.data?.[0];
   if (reservation.error || reservation.data?.length !== 1 || !reserved) {
     console.error("Unable to reserve a Razorpay test order.");
@@ -41,6 +64,19 @@ export async function createRazorpayTestOrder(input: unknown): Promise<OrderResu
   }
   const existingOrderId = providerOrderId.safeParse(reserved.provider_order_id);
   if (reserved.outcome === "created" && existingOrderId.success) {
+    const recovered = await recoverRazorpayTestPayment(
+      admin,
+      razorpay,
+      parsed.data.bookingId,
+      userId,
+    );
+    if (recovered.status !== "unpaid") {
+      return {
+        error:
+          recovered.message ??
+          "Checkout cannot reopen. Check the saved payment status before trying again.",
+      };
+    }
     return {
       orderId: existingOrderId.data,
       amount: reserved.amount_paise,

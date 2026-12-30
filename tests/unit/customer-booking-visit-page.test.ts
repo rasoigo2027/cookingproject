@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   ensure: vi.fn(),
   destinations: vi.fn(),
   occurrenceVisits: vi.fn(),
+  payments: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/customer-session", () => ({
@@ -39,6 +40,9 @@ vi.mock("@/lib/database/booking-destinations", () => ({
 }));
 vi.mock("@/lib/database/portal-occurrence-visits", () => ({
   listPortalOccurrenceVisits: mocks.occurrenceVisits,
+}));
+vi.mock("@/lib/database/booking-payments", () => ({
+  listBookingPaymentSummaries: mocks.payments,
 }));
 vi.mock("@/components/portals/portal-shell", async () => {
   const { createElement } = await import("react");
@@ -113,6 +117,13 @@ beforeEach(() => {
   mocks.addresses.mockResolvedValue({ data: [], error: null });
   mocks.destinations.mockResolvedValue({ data: [], error: null });
   mocks.occurrenceVisits.mockResolvedValue({ data: [], error: null });
+  mocks.payments.mockResolvedValue({
+    booking: {
+      status: "unpaid",
+      payments: [],
+      reviewReferences: [],
+    },
+  });
   mocks.started.mockResolvedValue({ data: [visit], error: null });
   mocks.completed.mockResolvedValue({ data: [], error: null });
   mocks.finishCode.mockResolvedValue({ data: "345678", error: null });
@@ -128,6 +139,29 @@ async function pageHtml(view?: string) {
 }
 
 describe("customer started visits", () => {
+  it("adds the verified payment remark to the customer's booking without a provider call", async () => {
+    vi.setSystemTime(new Date("2029-12-30T12:00:00Z"));
+    mocks.started.mockResolvedValue({ data: [], error: null });
+    mocks.ensure.mockResolvedValueOnce({ data: [], error: null });
+    mocks.payments.mockResolvedValue({
+      booking: {
+        status: "paid",
+        payments: [{ provider_payment_id: "pay_CustomerVerified" }],
+        reviewReferences: [],
+      },
+    });
+    const html = await pageHtml();
+    expect(mocks.payments).toHaveBeenCalledWith(["booking"]);
+    expect(html).toContain("Paid");
+    expect(html).toContain("Test Mode");
+    expect(html).toContain("pay_CustomerVerified");
+  });
+
+  it("surfaces payment-read failures rather than silently marking a booking unpaid", async () => {
+    mocks.payments.mockRejectedValueOnce(new Error("Payment read failed"));
+    await expect(pageHtml()).rejects.toThrow("Payment read failed");
+  });
+
   it("keeps an existing legacy execution read-only when the booking has occurrences", async () => {
     mocks.occurrenceVisits.mockResolvedValue({
       data: [

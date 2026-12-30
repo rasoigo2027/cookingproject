@@ -34,12 +34,12 @@ export function CookServiceAreaSettings({
   );
 
   return (
-    <section className="rg-card mt-6 max-w-3xl p-5 sm:p-7">
+    <section className="rg-card mt-6 min-w-0 max-w-3xl p-5 sm:p-7">
       <div className="flex items-start gap-4">
         <span className="bg-sage-soft text-primary grid size-11 shrink-0 place-items-center rounded-full">
           <MapPin size={20} aria-hidden="true" />
         </span>
-        <div>
+        <div className="min-w-0">
           <h2 className="font-serif text-2xl">
             {cookId ? "Cook localities" : "Localities you cover"}
           </h2>
@@ -82,16 +82,16 @@ export function CookServiceAreaSettings({
               Choose a primary locality to complete your locality settings.
             </p>
           )}
-          <fieldset>
+          <fieldset className="min-w-0">
             <legend className="font-bold">Choose all that apply</legend>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {areas.map((area) => (
                 <label
                   key={area.id}
-                  className="border-border bg-background flex min-h-12 items-center gap-3 rounded-xl border px-3 py-3"
+                  className="border-border bg-background flex min-h-12 min-w-0 items-center gap-3 rounded-xl border px-3 py-3"
                 >
                   <input
-                    className="accent-primary size-4"
+                    className="accent-primary size-4 shrink-0"
                     type="checkbox"
                     name="serviceAreaIds"
                     value={area.id}
@@ -108,7 +108,7 @@ export function CookServiceAreaSettings({
                       }
                     }}
                   />
-                  <span>
+                  <span className="min-w-0 break-words">
                     {area.name}{" "}
                     <span className="text-muted-foreground">· {area.city}</span>
                   </span>

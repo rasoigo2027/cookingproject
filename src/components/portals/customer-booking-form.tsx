@@ -309,7 +309,11 @@ export function CustomerBookingForm({
           return;
         }
       }
-      router.push("/customer/bookings");
+      router.push(
+        request.frequency === "one_time"
+          ? `/customer/bookings/${result.bookingId}/payment`
+          : "/customer/bookings",
+      );
     });
   }
 

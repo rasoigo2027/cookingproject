@@ -8,6 +8,8 @@ import {
 } from "lucide-react";
 import type { CompletedVisitHistoryItem } from "@/lib/database/completed-visits";
 import { formatIndianRupees } from "@/lib/pricing";
+import { BookingPaymentRemark } from "@/components/portals/booking-payment-remark";
+import type { BookingPaymentSummary } from "@/lib/database/booking-payments";
 
 function formatServiceDate(date: string) {
   return new Intl.DateTimeFormat("en-IN", {
@@ -58,6 +60,7 @@ export function CompletedVisitHistory({
   basePath,
   page = 1,
   totalPages = 1,
+  paymentSummaries,
 }: {
   visits: CompletedVisitHistoryItem[];
   heading?: string;
@@ -67,6 +70,7 @@ export function CompletedVisitHistory({
   basePath?: string;
   page?: number;
   totalPages?: number;
+  paymentSummaries?: Record<string, BookingPaymentSummary>;
 }) {
   return (
     <section className="mt-8">
@@ -123,6 +127,11 @@ export function CompletedVisitHistory({
                     {visit.cookName ?? "Cook details unavailable"}
                   </span>
                 </div>
+                {visit.bookingId && paymentSummaries && (
+                  <BookingPaymentRemark
+                    payment={paymentSummaries[visit.bookingId]}
+                  />
+                )}
                 {(showCustomer || visit.menuItems.length > 0) && (
                   <div className="text-muted-foreground mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
                     {showCustomer && (

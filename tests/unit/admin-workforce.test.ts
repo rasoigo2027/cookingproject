@@ -103,6 +103,51 @@ describe("admin workforce view", () => {
     expect(loadWorkforceData).not.toHaveBeenCalled();
   });
 
+  it("makes the service date explicit and preserves filters when selecting a chart hour", async () => {
+    const html = renderToStaticMarkup(
+      await AdminWorkforce({
+        admin,
+        searchParams: Promise.resolve({
+          date: "2030-01-05",
+          hour: "9",
+          meal: "dinner",
+          area: areaId,
+        }),
+      }),
+    );
+    expect(html).toContain("Saturday, 5 January 2030");
+    expect(html).toContain("Bookings appear on the date of the visit");
+    expect(html).toContain(
+      `href="/admin/workforce?date=2030-01-05&amp;hour=10&amp;meal=dinner&amp;area=${areaId}"`,
+    );
+    expect(html).toMatch(
+      /aria-current="true" aria-label="9:00 am–10:00 am IST: 1 free, 0 booked/,
+    );
+    expect(html).toContain("Change the date above to see future bookings");
+  });
+
+  it("keeps unavailable forecasting and configuration below the operating view", async () => {
+    const html = renderToStaticMarkup(
+      await AdminWorkforce({
+        admin,
+        searchParams: Promise.resolve({ date: "2030-01-05" }),
+      }),
+    );
+    const schedules = html.indexOf('aria-labelledby="workforce-cooks"');
+    expect(html.indexOf("Locality and hours reconciliation")).toBeGreaterThan(
+      schedules,
+    );
+    expect(
+      html.indexOf("Hiring forecast and planning settings"),
+    ).toBeGreaterThan(schedules);
+    expect(html).toContain(
+      "The hiring forecast is not connected to booking history yet",
+    );
+    expect(html).not.toContain(
+      "A reliable 28-day locality history is not available",
+    );
+  });
+
   it("shows assigned occurrence demand separately from unassigned proposals", async () => {
     loadWorkforceData.mockResolvedValue({
       cooks: [
@@ -192,6 +237,9 @@ describe("admin workforce view", () => {
       "Not enough time for travel and the required buffer",
     );
     expect(html).toContain("Insufficient data");
+    expect(html).toMatch(
+      /<details[^>]*open=""[^>]*><summary[^>]*>Visit demand and conflicts/,
+    );
   });
 
   it("explains when no active localities are configured", async () => {
@@ -218,7 +266,7 @@ describe("admin workforce view", () => {
       cooks: [
         {
           id: "cook-1",
-          display_name: "Cook one",
+          display_name: "Zulu booked cook",
           is_active: true,
           service_postal_codes: ["411001"],
           available_weekdays: [1, 2, 3, 4, 5, 6, 7],
@@ -230,7 +278,7 @@ describe("admin workforce view", () => {
         },
         {
           id: "cook-2",
-          display_name: "Cook two",
+          display_name: "Alpha cook on leave",
           is_active: true,
           service_postal_codes: ["411001"],
           available_weekdays: [1, 2, 3, 4, 5, 6, 7],
@@ -285,5 +333,18 @@ describe("admin workforce view", () => {
     expect(html).toContain("Approved leave during this hour");
     expect(html).toContain("Insufficient data");
     expect(html).toContain("20%");
+    const schedules = html
+      .split('aria-labelledby="workforce-cooks"')[1]
+      .split("</section>")[0];
+    expect(schedules.indexOf("Zulu booked cook")).toBeLessThan(
+      schedules.indexOf("Alpha cook on leave"),
+    );
+    expect(schedules).toContain('role="meter"');
+    expect(schedules).toContain('aria-valuenow="13"');
+    const reservations = schedules
+      .split('aria-label="Zulu booked cook: reservations"')[1]
+      .split("</ul>")[0];
+    expect(reservations).toContain("9:00 am–10:00 am IST");
+    expect(html).not.toContain("Change the date above");
   });
 });

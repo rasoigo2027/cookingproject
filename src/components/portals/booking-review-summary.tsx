@@ -209,6 +209,9 @@ export function BookingReviewSummary({
           : "This estimate is not saved with your booking. "}
         Taxes and fees are not included. Payment is not collected yet;
         confirming reserves the cook without a charge now.
+        {reviewedQuote &&
+          frequency === "one_time" &&
+          " You can review the saved price and any active payment deadline on the Test Mode payment page next. Unpaid held bookings are cancelled when that window ends."}
       </p>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">

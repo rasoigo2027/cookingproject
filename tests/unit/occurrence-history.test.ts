@@ -58,6 +58,33 @@ function historyClient() {
 }
 
 describe("occurrence visit history", () => {
+  it("shows a booking's verified payment reference in visit history", async () => {
+    const { client } = historyClient();
+    const result = await listCookCompletedVisitsPage(client, 1, 20);
+    const html = renderToStaticMarkup(
+      createElement(CompletedVisitHistory, {
+        visits: result.data ?? [],
+        paymentSummaries: {
+          "booking-1": {
+            status: "paid",
+            payments: [{
+              booking_id: "booking-1",
+              provider_payment_id: "pay_HistoryVerified",
+              provider_order_id: "order_History",
+              amount_paise: 17900,
+              currency: "INR",
+              verified_at: "2030-01-05T03:00:00Z",
+            }],
+            reviewReferences: [],
+          },
+        },
+      }),
+    );
+    expect(html).toContain("Paid");
+    expect(html).toContain("Test Mode");
+    expect(html.match(/pay_HistoryVerified/g)).toHaveLength(3);
+  });
+
   it("uses occurrence IDs and displays status without inventing timestamps", async () => {
     const { client, fetcher } = historyClient();
     const result = await listCookCompletedVisitsPage(client, 1, 20);

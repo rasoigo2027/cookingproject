@@ -3,6 +3,7 @@ import { CompletedVisitHistory } from "@/components/portals/completed-visit-hist
 import { listAdminCompletedVisitsPage } from "@/lib/database/completed-visits";
 import type { Database } from "@/types/database";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { listBookingPaymentSummaries } from "@/lib/database/booking-payments";
 
 const PAGE_SIZE = 20;
 
@@ -39,6 +40,12 @@ export async function AdminCompletedVisits({
     }
   }
 
+  const paymentSummaries = await listBookingPaymentSummaries(
+    (result.data ?? []).flatMap((visit) =>
+      visit.bookingId ? [visit.bookingId] : [],
+    ),
+    admin,
+  );
   return (
     <PortalShell kind="admin" section="completed-visits">
       <p className="text-muted-foreground mt-8 max-w-2xl leading-relaxed">
@@ -46,6 +53,7 @@ export async function AdminCompletedVisits({
       </p>
       <CompletedVisitHistory
         visits={result.data ?? []}
+        paymentSummaries={paymentSummaries}
         showCustomer
         heading="Visit history"
         description="Individual visits and legacy records remain separate. Possible historical overlaps require review."

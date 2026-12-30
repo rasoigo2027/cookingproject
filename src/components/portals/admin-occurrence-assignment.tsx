@@ -251,7 +251,10 @@ export function AdminOccurrenceAssignment({
                   timeStyle: "short",
                   timeZone: "Asia/Kolkata",
                 }).format(new Date(event.created_at))}{" "}
-                · Actor {event.actor_id}
+                ·{" "}
+                {event.actor_kind === "system_payment_expiry"
+                  ? "System: payment window expired"
+                  : `Actor ${event.actor_id}`}
               </li>
             ))}
           </ul>

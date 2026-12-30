@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CalendarDays, ChefHat, Clock3, MapPin, Users } from "lucide-react";
 import { z } from "zod";
 import { PortalShell } from "@/components/portals/portal-shell";
 import { WorkforceOfflineNotice } from "@/components/portals/workforce-offline-notice";
@@ -165,13 +166,107 @@ export async function AdminWorkforce({
       timeStyle: "short",
       timeZone: "Asia/Kolkata",
     }).format(new Date(value));
+  const dateLabel = new Intl.DateTimeFormat("en-IN", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  }).format(new Date(`${date}T12:00:00+05:30`));
+  const localityLabel =
+    areas.find((area) => area.id === areaId)?.name ?? "All localities";
+  const hourly = Array.from({ length: 15 }, (_, index) => {
+    const value = index + 6;
+    return { hour: value, ...workforceHour(workforce, date, value) };
+  });
+  const chartMaximum = Math.max(
+    1,
+    ...hourly.flatMap((slot) => [slot.available.length, slot.assigned.length]),
+  );
+  const hourHref = (value: number, serviceDate = date) => {
+    const query = new URLSearchParams({
+      date: serviceDate,
+      hour: String(value),
+      meal: mealId,
+    });
+    if (areaId) query.set("area", areaId);
+    return `/admin/workforce?${query}`;
+  };
+  const timeFormatter = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: "Asia/Kolkata",
+  });
+  const reservationTime = (start: number, end: number) =>
+    [start, end].every((value) => getIndiaDateKey(new Date(value)) === date)
+      ? `${formatTimeInIndia(timeFormatter.format(start)).replace(" IST", "")}–${formatTimeInIndia(timeFormatter.format(end))}`
+      : `${visitTime(new Date(start).toISOString())}–${visitTime(new Date(end).toISOString())}`;
+  const sortedWorkforce = [...workforce].sort(
+    (a, b) =>
+      Number(selectedAssigned.has(b.cook.id)) -
+        Number(selectedAssigned.has(a.cook.id)) ||
+      Number(selectedOnLeave.has(b.cook.id)) -
+        Number(selectedOnLeave.has(a.cook.id)) ||
+      a.cook.display_name.localeCompare(b.cook.display_name),
+  );
 
   return (
     <PortalShell kind="admin" section="workforce">
       <WorkforceOfflineNotice />
+      <section
+        aria-labelledby="selected-workforce-date"
+        className="rg-card mt-6 overflow-hidden"
+      >
+        <div className="bg-sage-soft flex flex-wrap items-start justify-between gap-4 p-5 sm:p-6">
+          <div className="flex min-w-0 items-start gap-3">
+            <CalendarDays
+              aria-hidden="true"
+              className="text-primary mt-1 size-6 shrink-0"
+            />
+            <div className="min-w-0">
+              <p className="text-primary text-sm font-bold">Service date</p>
+              <h2
+                id="selected-workforce-date"
+                className="mt-1 font-serif text-2xl break-words sm:text-3xl"
+              >
+                {dateLabel}
+              </h2>
+              <p className="text-muted-foreground mt-2 text-sm">
+                Bookings appear on the date of the visit, not the date they were
+                created.
+              </p>
+            </div>
+          </div>
+          <Link
+            href={hourHref(hour, getIndiaDateKey(new Date()))}
+            className="rg-action rg-action--secondary shrink-0"
+          >
+            View today
+          </Link>
+        </div>
+        <div className="flex flex-wrap gap-x-6 gap-y-2 px-5 py-4 text-sm sm:px-6">
+          <p className="flex min-w-0 items-center gap-2">
+            <MapPin
+              aria-hidden="true"
+              className="text-primary size-4 shrink-0"
+            />
+            <span className="min-w-0 break-words">{localityLabel}</span>
+          </p>
+          <p className="flex items-center gap-2">
+            <Clock3
+              aria-hidden="true"
+              className="text-primary size-4 shrink-0"
+            />
+            {period(hour)}
+          </p>
+        </div>
+      </section>
       <form
-        className="rg-card mt-8 grid gap-4 p-5 sm:grid-cols-2 sm:p-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(13rem,1.3fr)_auto]"
+        key={`${date}:${rawHour}:${areaId ?? "all"}:${mealId}`}
+        className="rg-card mt-4 grid gap-4 p-5 sm:grid-cols-2 sm:p-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(13rem,1.3fr)_auto]"
         method="get"
+        action="/admin/workforce"
       >
         <input type="hidden" name="meal" value={mealId} />
         <div>
@@ -225,33 +320,9 @@ export async function AdminWorkforce({
           </select>
         </div>
         <button className="rg-action rg-action--primary self-end" type="submit">
-          Show workforce
+          Update view
         </button>
       </form>
-
-      <div className="bg-sun-soft mt-5 rounded-xl p-4 text-sm leading-relaxed">
-        <p className="font-semibold">Planning view, not a booking guarantee</p>
-        <p className="mt-1">
-          Localities are chosen by cooks. A cook is free only if their full hour
-          fits a saved window and has no confirmed booking or approved leave
-          during that hour. PIN booking readiness, document verification, travel
-          and buffers are not checked here. Current saved windows are used even
-          for past dates. Customer bookings also require matching locality and
-          PIN coverage. Legacy schedules and individual visits are both shown
-          conservatively and may represent the same reservation. Check overlaps
-          with support. Individual-visit demand uses the visit address locality;
-          cook availability uses each cook&apos;s coverage. Completed visits use
-          verified start and finish times where available, otherwise scheduled
-          times.
-        </p>
-        <p className="mt-1">
-          {unconfiguredCount} active{" "}
-          {unconfiguredCount === 1 ? "cook has" : "cooks have"} not selected an
-          active locality; they are included in the all-localities view but not
-          in locality filters. A cook covering several localities can appear in
-          each.
-        </p>
-      </div>
 
       {areas.length === 0 && (
         <p
@@ -270,197 +341,148 @@ export async function AdminWorkforce({
         </p>
       )}
 
-      <section className="rg-card mt-6 p-5" aria-labelledby="hiring-forecast">
-        <h2 id="hiring-forecast" className="font-serif text-2xl">
-          Hiring forecast
-        </h2>
-        <form method="get" className="mt-4 flex flex-wrap items-end gap-3">
-          <input type="hidden" name="date" value={date} />
-          <input type="hidden" name="hour" value={rawHour} />
-          {areaId && <input type="hidden" name="area" value={areaId} />}
-          <label className="text-sm font-bold">
-            Meal window
-            <select className="rg-field mt-1" name="meal" defaultValue={mealId}>
-              {planningSettings.windows.map((window) => (
-                <option key={window.id} value={window.id}>
-                  {window.label} ({window.start}–{window.end})
-                </option>
-              ))}
-            </select>
-          </label>
-          <button className="rg-action rg-action--secondary">
-            Show forecast
-          </button>
-        </form>
-        {hiring.status === "INSUFFICIENT_DATA" && (
-          <>
-            <p className="mt-4 font-semibold" role="status">
-              Insufficient data
-            </p>
-            <p className="text-muted-foreground mt-1 text-sm">
-              A reliable 28-day locality history is not available. Projected
-              demand and hiring recommendations cannot be calculated for{" "}
-              {selectedMeal.label.toLowerCase()}. The configured hiring reserve
-              is {planningSettings.reserve}% and does not remove cooks from
-              booking availability.
-            </p>
-          </>
-        )}
-        <AdminWorkforceSettings settings={planningSettings} />
-      </section>
-
-      <section className="rg-card mt-6 p-5" aria-labelledby="reconciliation">
-        <h2 id="reconciliation" className="font-serif text-2xl">
-          Locality and hours reconciliation
-        </h2>
-        <p className="text-muted-foreground mt-2 text-sm">
-          {localityPending.length} cook profiles need a primary locality;{" "}
-          {hoursPending.length} need split working hours. No locality is
-          assigned automatically.
-        </p>
-        {cooks.length > 0 && (
-          <ul className="mt-4 space-y-3">
-            {cooks.map((cook) => (
-              <li key={cook.id}>
-                <details className="border-border rounded-xl border p-4">
-                  <summary className="cursor-pointer font-semibold">
-                    {cook.display_name}
-                    {localityPending.some((entry) => entry.id === cook.id)
-                      ? " · Locality pending"
-                      : ""}
-                    {hoursPending.some((entry) => entry.id === cook.id)
-                      ? " · Hours pending"
-                      : ""}
-                  </summary>
-                  <CookServiceAreaSettings
-                    cookId={cook.id}
-                    areas={areas}
-                    selectedIds={coverageByCook.get(cook.id) ?? []}
-                    primaryId={cook.primary_service_area_id}
-                  />
-                </details>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
       <section
         aria-label={`Workforce for ${period(hour)}`}
-        className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+        className="mt-6 grid grid-cols-2 gap-3 xl:grid-cols-4"
       >
         {[
-          ["Active cooks", activeCount],
-          ["Inactive cooks", workforce.length - activeCount],
-          ["Free for the full hour", selected.available.length],
-          ["Booked during the hour", selected.assigned.length],
-          [
-            "Assigned individual visits during the hour",
-            occurrenceDemand.assigned,
-          ],
-          ["Individual-visit peak", occurrenceDemand.peak],
-          [
-            "Cooks required for individual-visit peak (20% reserve)",
-            occurrenceRequirement.status === "AVAILABLE"
-              ? occurrenceRequirement.required
-              : "Unavailable",
-          ],
-          [
-            "Potential overlapping schedules",
-            workforce.filter((entry) => entry.occurrenceOverlap).length,
-          ],
-          [
-            "Unassigned planned visits during the hour (not confirmed)",
-            occurrenceDemand.unassignedPlanned,
-          ],
-          ["Active cooks on approved leave", selected.onLeave.length],
-          [
-            "Otherwise-free cooks unavailable due to leave",
-            selected.leaveImpact.length,
-          ],
-        ].map(([label, value]) => (
-          <div className="rg-card p-5" key={label}>
+          {
+            label: "Free for the full hour",
+            value: selected.available.length,
+            icon: ChefHat,
+            tone: "bg-sage-soft text-primary",
+            note: "Available to plan",
+          },
+          {
+            label: "Booked during the hour",
+            value: selected.assigned.length,
+            icon: CalendarDays,
+            tone: "bg-clay-soft text-accent",
+            note: "Any booking overlap",
+          },
+          {
+            label: "Active cooks on approved leave",
+            value: selected.onLeave.length,
+            icon: Clock3,
+            tone: "bg-sun-soft text-warning-foreground",
+            note: "May also have a booking",
+          },
+          {
+            label: "Active cooks",
+            value: activeCount,
+            icon: Users,
+            tone: "bg-muted text-foreground",
+            note: `${workforce.length - activeCount} inactive profiles`,
+          },
+        ].map(({ label, value, icon: Icon, tone, note }) => (
+          <div className="rg-card min-w-0 p-4 sm:p-5" key={label}>
+            <span className={`mb-3 inline-flex rounded-xl p-2 ${tone}`}>
+              <Icon aria-hidden="true" className="size-5" />
+            </span>
             <p className="text-muted-foreground text-sm font-semibold">
               {label}
             </p>
-            <p className="mt-2 font-serif text-3xl tabular-nums">{value}</p>
+            <p className="mt-2 font-serif text-4xl tabular-nums">{value}</p>
+            <p className="text-muted-foreground mt-2 text-xs">{note}</p>
           </div>
         ))}
       </section>
+      <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
+        Planning availability only. PIN readiness, document verification and
+        travel checks are not included.
+      </p>
+      {!workforce.some((entry) => entry.visits.length > 0) && (
+        <p role="status" className="bg-sage-soft mt-4 rounded-xl p-4 text-sm">
+          No confirmed reservations match this service date and locality. Change
+          the date above to see future bookings.
+        </p>
+      )}
 
       <section
-        className="rg-card mt-6 p-5"
-        aria-labelledby="occurrence-conflicts"
+        className="rg-card mt-6 p-4 sm:p-6"
+        aria-labelledby="hourly-workforce"
       >
-        <h2 id="occurrence-conflicts" className="font-serif text-2xl">
-          Individual visit conflicts
-        </h2>
-        <p className="text-muted-foreground mt-2 text-sm">
-          Travel checks use the saved directional route and required buffer.
-          Missing travel times are treated as unsafe. Legacy schedules are not
-          included here.
-        </p>
-        {conflicts.length === 0 ? (
-          <p className="text-muted-foreground mt-3 text-sm">
-            No individual visit conflicts found for this view.
-          </p>
-        ) : (
-          <ul className="mt-4 space-y-3">
-            {conflicts.map((conflict) => (
-              <li
-                key={`${conflict.conflict_type}-${conflict.first_occurrence_id}-${conflict.second_occurrence_id}`}
-                className="border-border rounded-xl border p-4 text-sm"
-              >
-                <p className="font-semibold">
-                  {cooks.find((cook) => cook.id === conflict.cook_id)
-                    ?.display_name ?? "Unknown cook"}
-                  {" · "}
-                  {conflict.conflict_type === "overlap"
-                    ? "Time overlap"
-                    : "Travel conflict"}
-                </p>
-                <p className="mt-1">{conflict.reason}.</p>
-                <p className="text-muted-foreground mt-2 break-all">
-                  Visit {conflict.first_occurrence_id}:{" "}
-                  {visitTime(conflict.first_start)}–
-                  {visitTime(conflict.first_end)} ({conflict.first_source})
-                </p>
-                <p className="text-muted-foreground mt-1 break-all">
-                  Visit {conflict.second_occurrence_id}:{" "}
-                  {visitTime(conflict.second_start)}–
-                  {visitTime(conflict.second_end)} ({conflict.second_source})
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="mt-8" aria-labelledby="hourly-workforce">
         <h2 id="hourly-workforce" className="font-serif text-2xl">
           Availability by hour
         </h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          Free counts require the entire hour; booked counts include any
-          overlap. Approved leave also blocks any overlapping hour; pending and
-          rejected requests do not.
+          Select an hour to inspect it. Free counts require the entire hour;
+          booked counts include any overlap. All times are IST.
         </p>
-        <ul className="border-border bg-background mt-4 divide-y rounded-xl border">
-          {Array.from({ length: 15 }, (_, index) => index + 6).map((value) => {
-            const result = workforceHour(workforce, date, value);
-            return (
-              <li
-                key={value}
-                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
+        <div className="text-muted-foreground mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs">
+          <span className="inline-flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="bg-primary h-2 w-5 rounded-full"
+            />{" "}
+            Free
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="bg-accent h-2 w-5 rounded-full"
+            />{" "}
+            Booked
+          </span>
+          <span>
+            Shared scale: 0–{chartMaximum} cooks. Counts can overlap with leave.
+          </span>
+        </div>
+        <ul className="mt-4 space-y-1">
+          {hourly.map((slot) => (
+            <li key={slot.hour}>
+              <Link
+                href={hourHref(slot.hour)}
+                aria-current={slot.hour === hour ? "true" : undefined}
+                aria-label={`${period(slot.hour)}: ${slot.available.length} free, ${slot.assigned.length} booked, ${slot.onLeave.length} on approved leave. Show this hour`}
+                className={`focus-visible:outline-primary grid min-h-11 grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 rounded-xl border px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 sm:grid-cols-[5rem_minmax(0,1fr)_minmax(0,1fr)] ${
+                  slot.hour === hour
+                    ? "border-primary bg-sage-soft"
+                    : "hover:bg-muted border-transparent"
+                }`}
               >
-                <span className="font-semibold">{period(value)}</span>
-                <span>
-                  {result.available.length} free · {result.assigned.length}{" "}
-                  booked · {result.onLeave.length} on approved leave
+                <span className="row-span-2 font-semibold sm:row-span-1">
+                  {formatTimeInIndia(
+                    `${String(slot.hour).padStart(2, "0")}:00`,
+                  ).replace(" IST", "")}
+                  {slot.hour === hour && (
+                    <span className="text-primary mt-1 block text-xs">
+                      Selected
+                    </span>
+                  )}
                 </span>
-              </li>
-            );
-          })}
+                <span aria-hidden="true" className="grid gap-1">
+                  <span className="bg-muted block h-2 overflow-hidden rounded-full">
+                    <span
+                      className="bg-primary block h-full rounded-full"
+                      style={{
+                        width: `${(slot.available.length / chartMaximum) * 100}%`,
+                      }}
+                    />
+                  </span>
+                  <span className="bg-muted block h-2 overflow-hidden rounded-full">
+                    <span
+                      className="bg-accent block h-full rounded-full"
+                      style={{
+                        width: `${(slot.assigned.length / chartMaximum) * 100}%`,
+                      }}
+                    />
+                  </span>
+                </span>
+                <span className="text-muted-foreground text-xs leading-relaxed sm:text-right">
+                  <span className="text-primary font-bold">
+                    {slot.available.length} free
+                  </span>
+                  {" · "}
+                  <span className="text-accent font-bold">
+                    {slot.assigned.length} booked
+                  </span>
+                  {" · "}
+                  {slot.onLeave.length} on approved leave
+                </span>
+              </Link>
+            </li>
+          ))}
         </ul>
       </section>
 
@@ -469,9 +491,8 @@ export async function AdminWorkforce({
           Cook schedules
         </h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          Utilization is confirmed cooking time within the saved windows, not
-          travel or completed work. Bookings outside saved windows still count
-          as booked.
+          Booked cooks appear first. Status is for {period(hour)}; workload and
+          reservations cover the selected service date.
         </p>
         {workforce.length === 0 ? (
           <div className="border-border bg-background mt-4 rounded-xl border border-dashed p-5">
@@ -484,35 +505,45 @@ export async function AdminWorkforce({
             </Link>
           </div>
         ) : (
-          <ul className="mt-4 grid gap-3">
-            {[...workforce]
-              .sort((a, b) =>
-                a.cook.display_name.localeCompare(b.cook.display_name),
-              )
-              .map((entry) => {
-                const status = selectedAssigned.has(entry.cook.id)
-                  ? `Booked during this hour${selectedOnLeave.has(entry.cook.id) ? " · Approved leave conflict" : ""}`
-                  : !entry.cook.is_active
-                    ? "Inactive"
-                    : selectedOnLeave.has(entry.cook.id)
-                      ? "Approved leave during this hour"
-                      : !entry.configured
-                        ? "Windows not confirmed"
-                        : !entry.workingDay
-                          ? "Weekly off"
-                          : selectedAvailable.has(entry.cook.id)
-                            ? "Free for the full hour"
-                            : "Outside full-hour availability";
-                return (
-                  <li
-                    key={entry.cook.id}
-                    className="rg-card flex flex-wrap items-start justify-between gap-4 p-5"
-                  >
+          <ul className="mt-4 grid gap-4 lg:grid-cols-2">
+            {sortedWorkforce.map((entry) => {
+              const status = selectedAssigned.has(entry.cook.id)
+                ? `Booked during this hour${selectedOnLeave.has(entry.cook.id) ? " · Approved leave conflict" : ""}`
+                : !entry.cook.is_active
+                  ? "Inactive"
+                  : selectedOnLeave.has(entry.cook.id)
+                    ? "Approved leave during this hour"
+                    : !entry.configured
+                      ? "Windows not confirmed"
+                      : !entry.workingDay
+                        ? "Weekly off"
+                        : selectedAvailable.has(entry.cook.id)
+                          ? "Free for the full hour"
+                          : "Outside full-hour availability";
+              return (
+                <li key={entry.cook.id} className="rg-card min-w-0 p-5">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span className="bg-muted text-primary shrink-0 rounded-xl p-3">
+                      <ChefHat aria-hidden="true" className="size-5" />
+                    </span>
                     <div className="min-w-0">
                       <p className="font-semibold break-words">
                         {entry.cook.display_name}
                       </p>
-                      <p className="text-muted-foreground mt-1 text-sm">
+                      <p
+                        className={`mt-2 inline-flex rounded-lg px-2 py-1 text-sm font-semibold ${
+                          selectedAssigned.has(entry.cook.id)
+                            ? "bg-clay-soft text-accent"
+                            : !entry.cook.is_active
+                              ? "bg-muted text-muted-foreground"
+                              : selectedOnLeave.has(entry.cook.id) ||
+                                  !entry.configured
+                                ? "bg-sun-soft text-warning-foreground"
+                                : selectedAvailable.has(entry.cook.id)
+                                  ? "bg-sage-soft text-primary"
+                                  : "bg-muted text-muted-foreground"
+                        }`}
+                      >
                         {status}
                         {!entry.cook.is_active &&
                         selectedAssigned.has(entry.cook.id)
@@ -526,17 +557,289 @@ export async function AdminWorkforce({
                         </p>
                       )}
                     </div>
-                    <p className="text-sm">
-                      {entry.utilization === null
-                        ? "Utilization unavailable"
-                        : `${entry.utilization}% of saved window booked`}
+                  </div>
+                  <p className="text-muted-foreground mt-4 text-sm">
+                    {entry.utilization === null
+                      ? "Utilization unavailable"
+                      : `${entry.utilization}% of saved window booked`}
+                  </p>
+                  {entry.utilization !== null && (
+                    <div
+                      role="meter"
+                      aria-label={`${entry.cook.display_name}: saved window booked`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={entry.utilization}
+                      className="bg-muted mt-2 h-2 overflow-hidden rounded-full"
+                    >
+                      <div
+                        className="bg-accent h-full rounded-full"
+                        style={{ width: `${entry.utilization}%` }}
+                      />
+                    </div>
+                  )}
+                  <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
+                    {entry.cook.evening_available_from !== null &&
+                    entry.cook.evening_available_to !== null
+                      ? `Saved windows: ${formatTimeInIndia(entry.cook.available_from)}–${formatTimeInIndia(entry.cook.available_to)} · ${formatTimeInIndia(entry.cook.evening_available_from)}–${formatTimeInIndia(entry.cook.evening_available_to)}`
+                      : "Confirm split working hours to calculate availability."}
+                  </p>
+                  <div className="border-border mt-4 border-t pt-3">
+                    <p className="text-sm font-bold">
+                      Reservations on this date
                     </p>
-                  </li>
-                );
-              })}
+                    {entry.visits.length === 0 ? (
+                      <p className="text-muted-foreground mt-2 text-sm">
+                        No confirmed reservations.
+                      </p>
+                    ) : (
+                      <ul
+                        className="mt-2 flex flex-wrap gap-2"
+                        aria-label={`${entry.cook.display_name}: reservations`}
+                      >
+                        {[...entry.visits]
+                          .sort((a, b) => a.start - b.start)
+                          .map((visit, index) => (
+                            <li
+                              key={index}
+                              className="bg-clay-soft text-accent max-w-full rounded-lg px-3 py-2 text-sm font-semibold break-words"
+                            >
+                              {reservationTime(visit.start, visit.end)}
+                            </li>
+                          ))}
+                      </ul>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
+      <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
+        Workload shows cooking time within saved windows, excluding travel.
+        Completed individual visits use verified times where available.
+        Reservations outside saved windows still count as booked.
+      </p>
+
+      <details
+        className="rg-card mt-8"
+        open={
+          conflicts.length > 0 ||
+          workforce.some((entry) => entry.occurrenceOverlap)
+        }
+      >
+        <summary className="focus-visible:outline-primary min-h-11 cursor-pointer rounded-2xl p-5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">
+          Visit demand and conflicts · {conflicts.length} individual visit
+          conflicts
+        </summary>
+        <div className="border-border border-t p-5">
+          <p className="text-muted-foreground mb-4 text-sm">
+            Individual-visit figures exclude legacy reservations. Legacy
+            reservations and assigned individual visits both contribute to the
+            main booked-cook count.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {[
+              [
+                "Assigned individual visits during the hour",
+                occurrenceDemand.assigned,
+              ],
+              ["Individual-visit peak", occurrenceDemand.peak],
+              [
+                "Cooks required for individual-visit peak (20% reserve)",
+                occurrenceRequirement.status === "AVAILABLE"
+                  ? occurrenceRequirement.required
+                  : "Unavailable",
+              ],
+              [
+                "Unassigned planned visits during the hour (not confirmed)",
+                occurrenceDemand.unassignedPlanned,
+              ],
+              [
+                "Potential overlapping schedules",
+                workforce.filter((entry) => entry.occurrenceOverlap).length,
+              ],
+              [
+                "Otherwise-free cooks unavailable due to leave",
+                selected.leaveImpact.length,
+              ],
+            ].map(([label, value]) => (
+              <div key={label} className="bg-muted rounded-xl p-4">
+                <p className="text-muted-foreground text-sm">{label}</p>
+                <p className="mt-2 font-serif text-2xl">{value}</p>
+              </div>
+            ))}
+          </div>
+          <h2 className="mt-6 font-serif text-2xl">
+            Individual visit conflicts
+          </h2>
+          <p className="text-muted-foreground mt-2 text-sm">
+            Travel checks use the saved directional route and required buffer.
+            Missing travel times are treated as unsafe. Legacy schedules are not
+            included here.
+          </p>
+          {conflicts.length === 0 ? (
+            <p className="text-muted-foreground mt-3 text-sm">
+              No individual visit conflicts found for this view.
+            </p>
+          ) : (
+            <ul className="mt-4 space-y-3">
+              {conflicts.map((conflict) => (
+                <li
+                  key={`${conflict.conflict_type}-${conflict.first_occurrence_id}-${conflict.second_occurrence_id}`}
+                  className="border-border rounded-xl border p-4 text-sm"
+                >
+                  <p className="font-semibold">
+                    {cooks.find((cook) => cook.id === conflict.cook_id)
+                      ?.display_name ?? "Unknown cook"}
+                    {" · "}
+                    {conflict.conflict_type === "overlap"
+                      ? "Time overlap"
+                      : "Travel conflict"}
+                  </p>
+                  <p className="mt-1">{conflict.reason}.</p>
+                  <p className="text-muted-foreground mt-2 break-all">
+                    Visit {conflict.first_occurrence_id}:{" "}
+                    {visitTime(conflict.first_start)}–
+                    {visitTime(conflict.first_end)} ({conflict.first_source})
+                  </p>
+                  <p className="text-muted-foreground mt-1 break-all">
+                    Visit {conflict.second_occurrence_id}:{" "}
+                    {visitTime(conflict.second_start)}–
+                    {visitTime(conflict.second_end)} ({conflict.second_source})
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </details>
+
+      <details className="rg-card mt-4">
+        <summary className="focus-visible:outline-primary min-h-11 cursor-pointer rounded-2xl p-5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">
+          Locality and hours reconciliation · {localityPending.length} locality
+          pending · {hoursPending.length} hours pending
+        </summary>
+        <div className="border-border border-t p-5">
+          <h2 className="font-serif text-2xl">
+            Locality and hours reconciliation
+          </h2>
+          <p className="text-muted-foreground mt-2 text-sm">
+            {localityPending.length} cook profiles need a primary locality;{" "}
+            {hoursPending.length} need split working hours. No locality is
+            assigned automatically.
+          </p>
+          {cooks.length > 0 && (
+            <ul className="mt-4 space-y-3">
+              {cooks.map((cook) => (
+                <li key={cook.id}>
+                  <details className="border-border rounded-xl border">
+                    <summary className="focus-visible:outline-primary min-h-11 cursor-pointer rounded-xl p-4 font-semibold break-words focus-visible:outline-2">
+                      {cook.display_name}
+                      {localityPending.some((entry) => entry.id === cook.id)
+                        ? " · Locality pending"
+                        : ""}
+                      {hoursPending.some((entry) => entry.id === cook.id)
+                        ? " · Hours pending"
+                        : ""}
+                    </summary>
+                    <div className="p-4 pt-0">
+                      <CookServiceAreaSettings
+                        cookId={cook.id}
+                        areas={areas}
+                        selectedIds={coverageByCook.get(cook.id) ?? []}
+                        primaryId={cook.primary_service_area_id}
+                      />
+                    </div>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </details>
+
+      <details className="rg-card mt-4">
+        <summary className="focus-visible:outline-primary min-h-11 cursor-pointer rounded-2xl p-5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">
+          Hiring forecast and planning settings · Not yet available
+        </summary>
+        <section
+          className="border-border border-t p-5"
+          aria-labelledby="hiring-forecast"
+        >
+          <h2 id="hiring-forecast" className="font-serif text-2xl">
+            Hiring forecast
+          </h2>
+          <form method="get" className="mt-4 flex flex-wrap items-end gap-3">
+            <input type="hidden" name="date" value={date} />
+            <input type="hidden" name="hour" value={rawHour} />
+            {areaId && <input type="hidden" name="area" value={areaId} />}
+            <label className="min-w-0 text-sm font-bold">
+              Meal window
+              <select
+                className="rg-field mt-1"
+                name="meal"
+                defaultValue={mealId}
+              >
+                {planningSettings.windows.map((window) => (
+                  <option key={window.id} value={window.id}>
+                    {window.label} ({window.start}–{window.end})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="rg-action rg-action--secondary">
+              Show forecast
+            </button>
+          </form>
+          {hiring.status === "INSUFFICIENT_DATA" && (
+            <>
+              <p className="mt-4 font-semibold" role="status">
+                Insufficient data
+              </p>
+              <p className="text-muted-foreground mt-1 text-sm">
+                The hiring forecast is not connected to booking history yet.
+                Projected demand and hiring recommendations are not available
+                for {selectedMeal.label.toLowerCase()}. The configured hiring
+                reserve is {planningSettings.reserve}% and does not remove cooks
+                from booking availability.
+              </p>
+            </>
+          )}
+          <AdminWorkforceSettings settings={planningSettings} />
+        </section>
+      </details>
+
+      <details className="bg-sun-soft mt-4 rounded-xl text-sm leading-relaxed">
+        <summary className="focus-visible:outline-primary min-h-11 cursor-pointer rounded-xl p-5 font-semibold focus-visible:outline-2">
+          How to read this view · Planning view, not a booking guarantee
+        </summary>
+        <div className="px-5 pb-5">
+          <p>
+            Localities are chosen by cooks. A cook is free only if their full
+            hour fits a saved window and has no confirmed booking or approved
+            leave during that hour. PIN booking readiness, document
+            verification, travel and buffers are not checked here. Current saved
+            windows are used even for past dates. Customer bookings also require
+            matching locality and PIN coverage. Legacy schedules and individual
+            visits are both shown conservatively and may represent the same
+            reservation. Check overlaps with support. Individual-visit demand
+            uses the visit address locality; cook availability uses each
+            cook&apos;s coverage. Completed visits use verified start and finish
+            times where available, otherwise scheduled times. Approved leave
+            also blocks any overlapping hour; pending and rejected requests do
+            not.
+          </p>
+          <p className="mt-2">
+            {unconfiguredCount} active{" "}
+            {unconfiguredCount === 1 ? "cook has" : "cooks have"} not selected
+            an active locality; they are included in the all-localities view but
+            not in locality filters. A cook covering several localities can
+            appear in each.
+          </p>
+        </div>
+      </details>
     </PortalShell>
   );
 }

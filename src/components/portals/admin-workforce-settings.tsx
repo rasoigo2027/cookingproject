@@ -25,11 +25,11 @@ export function AdminWorkforceSettings({
     () => true,
   );
   return (
-    <details className="rg-card mt-5 p-5">
-      <summary className="cursor-pointer font-semibold">
+    <details className="rg-card mt-5">
+      <summary className="focus-visible:outline-primary min-h-11 cursor-pointer rounded-2xl p-5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">
         Edit planning settings
       </summary>
-      <form action={action} className="mt-4 space-y-4">
+      <form action={action} className="space-y-4 px-5 pb-5">
         <p className="text-muted-foreground text-sm">
           Times use India time. Meal windows cannot overlap and do not restrict
           booking times.

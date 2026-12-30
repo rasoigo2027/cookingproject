@@ -3,6 +3,8 @@ import { PortalShell } from "@/components/portals/portal-shell";
 import { listCookSchedule } from "@/lib/database/cook-bookings";
 import { requireCookSession } from "@/lib/supabase/cook-session";
 import { listPortalOccurrenceVisits } from "@/lib/database/portal-occurrence-visits";
+import { listBookingPaymentSummaries } from "@/lib/database/booking-payments";
+import { BookingPaymentRemark } from "@/components/portals/booking-payment-remark";
 
 export default async function CookSchedulePage() {
   const { supabase, userId } = await requireCookSession();
@@ -20,6 +22,14 @@ export default async function CookSchedulePage() {
     throw new Error("Unable to load visit progress.", {
       cause: visitsResult.error,
     });
+  const completedVisits = (visitsResult.data ?? []).filter(
+    (visit) =>
+      visit.assigned_cook_id === userId &&
+      visit.occurrence_status === "completed",
+  );
+  const completedPayments = await listBookingPaymentSummaries(
+    completedVisits.map((visit) => visit.booking_id),
+  );
 
   return (
     <PortalShell kind="cook" section="schedule">
@@ -33,21 +43,11 @@ export default async function CookSchedulePage() {
         bookings={scheduleResult.data ?? []}
         occurrenceVisits={visitsResult.data ?? []}
       />
-      {(visitsResult.data ?? []).some(
-        (visit) =>
-          visit.assigned_cook_id === userId &&
-          visit.occurrence_status === "completed",
-      ) && (
+      {completedVisits.length > 0 && (
         <section className="mt-8">
           <h2 className="font-serif text-2xl">Completed individual visits</h2>
           <ul className="mt-4 grid gap-3 md:grid-cols-2">
-            {(visitsResult.data ?? [])
-              .filter(
-                (visit) =>
-                  visit.assigned_cook_id === userId &&
-                  visit.occurrence_status === "completed",
-              )
-              .map((visit) => (
+            {completedVisits.map((visit) => (
                 <li key={visit.occurrence_id} className="rg-card p-5 text-sm">
                   <p className="font-semibold">
                     {new Intl.DateTimeFormat("en-IN", {
@@ -62,6 +62,9 @@ export default async function CookSchedulePage() {
                     {visit.start_time.slice(0, 5)}–{visit.end_time.slice(0, 5)}{" "}
                     IST · Completed
                   </p>
+                  <BookingPaymentRemark
+                    payment={completedPayments[visit.booking_id]}
+                  />
                 </li>
               ))}
           </ul>

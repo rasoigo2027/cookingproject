@@ -20,6 +20,8 @@ import { markCookVisitArrived } from "@/app/actions/cook-visits";
 import { CookRoutePreview } from "@/components/portals/cook-route-preview";
 import { OccurrenceExecutionControls } from "@/components/portals/occurrence-execution-controls";
 import type { PortalOccurrenceVisit } from "@/lib/database/portal-occurrence-visits";
+import { BookingPaymentRemark } from "@/components/portals/booking-payment-remark";
+import type { BookingPaymentSummary } from "@/lib/database/booking-payments";
 
 type CookScheduleEntry = CookScheduleBooking & {
   selectedItems: BookingMenuItemSnapshot[];
@@ -132,11 +134,13 @@ export function CookScheduleClient({
   occurrenceVisits,
   limit,
   browserKey,
+  paymentSummaries,
 }: {
   bookings: CookScheduleEntry[];
   occurrenceVisits: PortalOccurrenceVisit[];
   limit?: number;
   browserKey: string;
+  paymentSummaries: Record<string, BookingPaymentSummary>;
 }) {
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
@@ -305,6 +309,7 @@ export function CookScheduleClient({
                         : " · Weekly"
                       : ""}
                   </p>
+                  <BookingPaymentRemark payment={paymentSummaries[booking.id]} />
                   {booking.occurrence_id && (
                     <p className="text-muted-foreground mt-1 text-sm">
                       Individual visit ·{" "}

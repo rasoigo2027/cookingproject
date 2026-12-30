@@ -25,6 +25,8 @@ import { CompletedVisitHistory } from "@/components/portals/completed-visit-hist
 import { BookingPlaceConfirmation } from "@/components/portals/booking-place-confirmation";
 import { listPortalOccurrenceVisits } from "@/lib/database/portal-occurrence-visits";
 import { OccurrenceExecutionControls } from "@/components/portals/occurrence-execution-controls";
+import { BookingPaymentRemark } from "@/components/portals/booking-payment-remark";
+import { listBookingPaymentSummaries } from "@/lib/database/booking-payments";
 
 const weekdayNames = [
   "",
@@ -88,6 +90,9 @@ export default async function CustomerBookingsPage({
   );
   const now = new Date();
   const allBookings = bookingsResult.data ?? [];
+  const payments = await listBookingPaymentSummaries(
+    allBookings.map((booking) => booking.id),
+  );
   const occurrenceVisitsResult = await listPortalOccurrenceVisits(supabase);
   if (occurrenceVisitsResult.error)
     throw new Error("Unable to load individual visits.", {
@@ -211,6 +216,7 @@ export default async function CustomerBookingsPage({
 
     return {
       id: visit.id,
+      bookingId: booking.id,
       serviceDate: visit.service_date,
       startedAt: visit.started_at,
       completedAt: visit.completed_at,
@@ -407,6 +413,7 @@ export default async function CustomerBookingsPage({
                 <p className="mt-2 text-sm">
                   Cook: {visit.cook_name ?? "Not assigned"}
                 </p>
+                <BookingPaymentRemark payment={payments[visit.booking_id]} />
                 {visit.arrived_at && (
                   <p className="text-muted-foreground mt-1 text-sm">
                     Arrival recorded{" "}
@@ -439,6 +446,7 @@ export default async function CustomerBookingsPage({
       {view === "history" && completedHistory.length > 0 && (
         <CompletedVisitHistory
           visits={completedHistory}
+          paymentSummaries={payments}
           heading="Verified completed visits"
           description="Visits are saved here only after your cook verifies the finish code."
         />
@@ -472,6 +480,7 @@ export default async function CustomerBookingsPage({
                   <p className="font-semibold">
                     {date} · {booking.cook_name}
                   </p>
+                  <BookingPaymentRemark payment={payments[booking.id]} />
                   {error || !code ? (
                     <div role="alert" className="mt-2 text-sm">
                       <p>
@@ -605,6 +614,17 @@ export default async function CustomerBookingsPage({
                           ? `Confirmed service price: ${formatIndianRupees(savedQuote)}`
                           : "No confirmed service price was saved for this booking."}
                       </p>
+                      <BookingPaymentRemark payment={payments[booking.id]} />
+                      {booking.schedule_type === "one_time" &&
+                        booking.status === "confirmed" &&
+                        savedQuote !== undefined && (
+                          <Link
+                            href={`/customer/bookings/${booking.id}/payment`}
+                            className="rg-action rg-action--secondary mt-4"
+                          >
+                            View test payment
+                          </Link>
+                        )}
                       {view !== "history" && (
                         <BookingPlaceConfirmation
                           key={`${booking.id}-${confirmations.get(booking.id) ?? ""}`}

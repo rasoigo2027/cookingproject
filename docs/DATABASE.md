@@ -110,9 +110,67 @@ available under their existing checks. Occurrence earnings and payouts remain
 blocked regardless of this control. Approval changes and financial operations
 lock the same control row, so revocation serializes with in-flight operations.
 
+The customer Test Mode payment page is
+`/customer/bookings/<booking-id>/payment`. It reads the customer's saved
+one-time quote and opens Razorpay Checkout only after an explicit button press.
+The existing server actions create the order and verify the provider response;
+the browser callback alone is never payment confirmation. Saved verified
+payments and unresolved reviews prevent reopening checkout. Missing Test Mode
+credentials leave the booking summary visible with checkout unavailable.
+Recurring bookings and monthly packages are not enabled for checkout. This
+page does not release compensation, create payables, or change financial
+approval. Taxes and fees remain unfinalized; this is not a live payment page.
+
+Migration `20261229000500_test_payment_recovery_and_expiry.sql` adds prospective
+two-minute Test Mode holds. Its policy defaults to **disabled**; historical
+quotes and recurring bookings receive no holds. Enable the policy explicitly
+in AWS staging only, after deploying the recovery UI and scheduling
+`select public.run_razorpay_test_booking_expiry()` with pg_cron every five
+seconds. Do not enable it in the original development or production databases.
+An unpaid hold ends exactly 120 seconds after quote creation; the next cron
+tick cancels the parent booking and its unstarted occurrences, clearing their
+cook assignments. Page loads, order requests and payment verification also
+enforce the deadline. The scheduler processes up to 100 due bookings per tick;
+monitor cron failures/backlog, as availability release depends on its operation.
+Disabling new holds does not disable expiry of existing holds.
+
+Expiry and capture recording lock the parent booking before the hold. A capture
+verified before the deadline retains the booking; a capture recorded after
+expiry is kept for review and cannot revive a released reservation. Expiry has
+an explicit `system_payment_expiry` audit actor, never an impersonated customer.
+Unpaid held visits cannot start. Unexpected execution history blocks automatic
+release and puts the hold into review rather than rewriting service history.
+Existing visit and verification history is retained when a held booking expires.
+No expiry path issues refunds, payables, payouts or transfers.
+
+Returning to checkout, reconnecting, or selecting "Check payment status"
+recovers the stored order through authenticated, customer-scoped server reads
+and trusted Razorpay Test Mode lookups. A correctly signed captured/paid webhook
+uses the same provider reconciliation before the existing event processor.
+Transient provider failures remain pending and webhooks return 503 for retry;
+they do not automatically become permanent review flags. Existing immutable
+reviews are not cleared automatically. No browser callback, query parameter,
+local storage value or page-unload handler establishes payment success.
+Razorpay Dashboard webhook registration/delivery must be configured separately.
+
+The admin Payments page includes a **Customer payments** tab at
+`/admin/payments?view=customer`, showing paginated Test Mode orders, customer
+names, amounts, booking/order references and server-verified payment references.
+The existing payout and offline collection tools remain under
+**Payouts & collections** at `/admin/payments`.
+Admin, customer and cook booking/visit-history views display the same read-only
+payment remark. **Paid · Test Mode** requires exactly one saved verified payment
+and no unresolved review; an order alone never establishes payment success.
+Expired holds, conflicting payments and review flags are not labelled paid.
+Bookings without an online payment show **No verified online payment**, which
+does not make a claim about offline collections. Server-only batch reads are
+restricted to booking IDs already returned by each portal's authorized booking
+or visit queries. No payment references are written into editable booking notes,
+and no financial approval, collection, payout or provider state is changed.
+
 The first migration creates `public.service_areas` with public read access limited to active rows; anonymous/authenticated clients cannot write service-area configuration. Customer registration creates a row in `public.customer_profiles` through an Auth user trigger. Row-level security lets authenticated customers read and update only their own profile name; profile creation is restricted to the trigger. Account email remains in Supabase Auth. The customer address book stores multiple addresses per user, with at most one optional default address and row-level policies restricting each customer to their own rows. PIN codes are validated for six-digit format; they are not checked against the separate `service_areas` table.
 
-The booking migration adds `public.cook_profiles` and `public.customer_bookings`. Cook profiles are inactive by default, and the migration/seed data inserts no cook records. The cook-onboarding migration adds private `cook_applications`: phone OTP registration creates a pending application from validated form metadata, and applicants can read only their own status. Legacy applications retain optional email and email-verification data; new applications are approved only after the Auth phone is confirmed. Admin approval/rejection runs through a service-role-only database function and atomically creates the active cook profile. Admin pages and actions additionally enforce the server-side `ADMIN_PHONES` allowlist for OTP sessions, with a temporary email allowlist fallback for existing accounts. Cook RLS permits an approved cook to read only confirmed bookings assigned to their Auth user ID and the addresses referenced by those bookings. Customers can read active profiles but cannot write either table directly. `find_available_cooks` exposes profiles matching the signed-in customer's address and requested time across all supported cuisines; it also excludes overlapping confirmed bookings. `find_available_cooks_for_reschedule` excludes the booking being moved while checking the remaining schedule. New bookings do not record a cuisine preference, while existing bookings retain their stored cuisine. Customers choose a party size from one to eight; the database stores it and derives a 60-, 90-, 120-, or 150-minute booking duration for availability checks. `create_customer_booking_with_menu_and_party_size` revalidates active dish/extra IDs and stores a name-and-dietary snapshot in `customer_bookings.selected_items`. Auto-assignment orders eligible cooks by their count of confirmed bookings and stable profile ID. Customer cancellation retains the booking row with `status = 'cancelled'`; cancellation and rescheduling are restricted to at least two hours before the next scheduled visit in Asia/Kolkata. Rescheduling applies to the whole recurring series, rechecks cook availability atomically, and keeps the existing cook when available. Payment processing is not implemented.
+The booking migration adds `public.cook_profiles` and `public.customer_bookings`. Cook profiles are inactive by default, and the migration/seed data inserts no cook records. The cook-onboarding migration adds private `cook_applications`: phone OTP registration creates a pending application from validated form metadata, and applicants can read only their own status. Legacy applications retain optional email and email-verification data; new applications are approved only after the Auth phone is confirmed. Admin approval/rejection runs through a service-role-only database function and atomically creates the active cook profile. Admin pages and actions additionally enforce the server-side `ADMIN_PHONES` allowlist for OTP sessions, with a temporary email allowlist fallback for existing accounts. Cook RLS permits an approved cook to read only confirmed bookings assigned to their Auth user ID and the addresses referenced by those bookings. Customers can read active profiles but cannot write either table directly. `find_available_cooks` exposes profiles matching the signed-in customer's address and requested time across all supported cuisines; it also excludes overlapping confirmed bookings. `find_available_cooks_for_reschedule` excludes the booking being moved while checking the remaining schedule. New bookings do not record a cuisine preference, while existing bookings retain their stored cuisine. Customers choose a party size from one to eight; the database stores it and derives a 60-, 90-, 120-, or 150-minute booking duration for availability checks. `create_customer_booking_with_menu_and_party_size` revalidates active dish/extra IDs and stores a name-and-dietary snapshot in `customer_bookings.selected_items`. Auto-assignment orders eligible cooks by their count of confirmed bookings and stable profile ID. Customer cancellation retains the booking row with `status = 'cancelled'`; cancellation and rescheduling are restricted to at least two hours before the next scheduled visit in Asia/Kolkata. Rescheduling applies to the whole recurring series, rechecks cook availability atomically, and keeps the existing cook when available. Live payment processing is not enabled; one-time Test Mode checkout is described above.
 
 Approved cooks must confirm two daily availability windows in the cook portal
 before receiving new bookings. Morning is between 6 am and 4 pm, evening is
@@ -222,6 +280,18 @@ The view uses current windows for past dates, does not check PIN readiness,
 document verification, travel or buffers, and is not an allocation guarantee.
 Cooks without an active locality selection are shown only in the
 all-localities view. Locality counts can overlap and must not be summed.
+
+The admin Workforce page is organized around the selected India-local service
+date, not the booking creation date. Four primary cards summarize the selected
+hour, and the hourly availability chart uses separate free/booked bars on a
+shared scale; selecting a chart row preserves the date, locality and meal
+filters. Cook cards put currently booked cooks first and show reservation
+times and saved-window utilization. Leave and booked counts may overlap.
+Reconciliation and planning settings are expandable below the operating view;
+individual-visit conflicts expand automatically when detected. The hiring
+forecast remains unavailable and is explicitly labelled as not connected to
+booking history. These are presentation changes only; authorization, queries,
+reservation rules and allocation are unchanged.
 
 The configurable-service-duration migration adds individually enabled 90, 105,
 and 120 minute choices, all disabled initially. The existing party-size

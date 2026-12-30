@@ -29,6 +29,65 @@ type ServiceHistoryRow = {
 export type Database = {
   public: {
     Tables: {
+      razorpay_test_booking_holds: {
+        Row: {
+          booking_id: string;
+          customer_id: string;
+          status: "pending" | "paid" | "expired" | "review_required";
+          created_at: string;
+          expires_at: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      razorpay_test_orders: {
+        Row: {
+          booking_id: string;
+          customer_id: string;
+          amount_paise: number;
+          currency: "INR";
+          key_id: string;
+          receipt: string;
+          claim_id: string;
+          status: "creating" | "created" | "unknown";
+          provider_order_id: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      razorpay_test_verified_payments: {
+        Row: {
+          provider_payment_id: string;
+          booking_id: string;
+          customer_id: string;
+          provider_order_id: string;
+          amount_paise: number;
+          currency: string;
+          verified_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      razorpay_test_payment_reviews: {
+        Row: {
+          id: number;
+          booking_id: string;
+          customer_id: string;
+          provider_order_id: string;
+          provider_payment_id: string;
+          reason: string;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       booking_occurrence_execution_events: {
         Row: {
           id: number;
@@ -52,7 +111,8 @@ export type Database = {
           assigned_cook_id: string | null;
           previous_status: string | null;
           new_status: string | null;
-          actor_id: string;
+          actor_id: string | null;
+          actor_kind: "user" | "system_payment_expiry";
           reason: string;
           created_at: string;
         };
@@ -1047,6 +1107,14 @@ export type Database = {
           provider_order_id: string | null;
         }[];
       };
+      get_razorpay_test_payment_hold: {
+        Args: { p_booking_id: string; p_customer_id: string };
+        Returns: {
+          status: "pending" | "paid" | "expired" | "review_required";
+          expires_at: string;
+          server_now: string;
+        }[];
+      };
       complete_razorpay_test_order: {
         Args: {
           p_booking_id: string;
@@ -1060,7 +1128,11 @@ export type Database = {
         Returns: undefined;
       };
       mark_razorpay_test_order_unknown: {
-        Args: { p_booking_id: string; p_customer_id: string; p_claim_id: string };
+        Args: {
+          p_booking_id: string;
+          p_customer_id: string;
+          p_claim_id: string;
+        };
         Returns: undefined;
       };
       get_razorpay_test_payment_context: {
@@ -1117,7 +1189,13 @@ export type Database = {
           p_captured: boolean | null;
           p_order_amount_paid: number | null;
         };
-        Returns: "matched" | "observed" | "ignored" | "review_required" | "duplicate" | "conflict";
+        Returns:
+          | "matched"
+          | "observed"
+          | "ignored"
+          | "review_required"
+          | "duplicate"
+          | "conflict";
       };
       admin_razorpay_test_webhook_reviews: {
         Args: { p_offset: number };

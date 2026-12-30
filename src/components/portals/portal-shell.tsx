@@ -88,6 +88,8 @@ const customerDescriptions: Record<string, string> = {
     "Save the homes and workplaces where your cooks should prepare meals.",
   bookings:
     "Review upcoming visits, weekly subscriptions, and completed or cancelled bookings.",
+  payment:
+    "Review your saved booking price and try Razorpay checkout in Test Mode.",
 };
 
 const descriptions: Record<PortalKind, string> = {
@@ -109,7 +111,8 @@ const adminDescriptions: Record<string, string> = {
     "Review service dates and the verified start and finish times for completed visits.",
   subscriptions: "Review weekly and monthly recurring booking series.",
   pricing: "Set the customer-facing launch base prices for cooking visits.",
-  payments: "Manage cook payout settings and offline settlement records.",
+  payments:
+    "Review customer payment references, cook payout settings and offline collections.",
   "service-areas": "Check PIN-code coverage and booking readiness.",
   "support-requests": "Review cook support requests and share an update.",
 };

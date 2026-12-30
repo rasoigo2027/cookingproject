@@ -13,6 +13,8 @@ import { AdminRecordPayout } from "@/components/portals/admin-record-payout";
 import { AdminHistoricalReconciliation } from "@/components/portals/admin-historical-reconciliation";
 import { AdminOccurrencePayoutReview } from "@/components/portals/admin-occurrence-payout-review";
 import { AdminCustomerCollections } from "@/components/portals/admin-customer-collections";
+import { AdminCustomerPayments } from "@/components/portals/admin-customer-payments";
+import { AdminPaymentTabs } from "@/components/portals/admin-payment-tabs";
 import { AdminFinancialApproval } from "@/components/portals/admin-financial-approval";
 import { AdminServiceAreas } from "@/components/portals/admin-service-areas";
 import { AdminSupportRequests } from "@/components/portals/admin-support-requests";
@@ -134,6 +136,19 @@ export default async function AdminSection({
 
   if (section === "payments") {
     const paymentParams = await searchParams;
+    if (paymentParams.view === "customer") {
+      const requestedPage = Number(paymentParams.paymentPage);
+      const page =
+        Number.isSafeInteger(requestedPage) && requestedPage > 0
+          ? Math.min(requestedPage, 100000)
+          : 1;
+      return (
+        <PortalShell kind="admin" section="payments">
+          <AdminPaymentTabs current="customer" />
+          <AdminCustomerPayments admin={admin} page={page} />
+        </PortalShell>
+      );
+    }
     const rawPage = Number(paymentParams.reviewPage);
     const reviewPage =
       Number.isSafeInteger(rawPage) && rawPage > 0
@@ -240,6 +255,7 @@ export default async function AdminSection({
 
     return (
       <PortalShell kind="admin" section="payments">
+        <AdminPaymentTabs current="settlements" />
         <AdminFinancialApproval
           approval={approvalResult.data[0]}
           events={approvalHistoryResult.data}

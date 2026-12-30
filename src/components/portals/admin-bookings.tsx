@@ -22,6 +22,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { AdminOccurrenceReassignment } from "@/components/portals/admin-occurrence-reassignment";
 import { AdminOccurrenceAssignment } from "@/components/portals/admin-occurrence-assignment";
+import { BookingPaymentRemark } from "@/components/portals/booking-payment-remark";
+import {
+  listBookingPaymentSummaries,
+  type BookingPaymentSummary,
+} from "@/lib/database/booking-payments";
 
 const weekdayNames = [
   "",
@@ -73,6 +78,7 @@ function BookingCard({
   executions,
   history,
   now,
+  payment,
 }: {
   booking: AdminBooking;
   cooks: Cook[];
@@ -84,6 +90,7 @@ function BookingCard({
     assignment: AdminAssignmentEvent[];
   };
   now: number;
+  payment: BookingPaymentSummary;
 }) {
   const selectedItems = bookingMenuItemsSnapshotSchema.parse(
     booking.selected_items,
@@ -114,6 +121,7 @@ function BookingCard({
         </span>
       </div>
 
+      <BookingPaymentRemark payment={payment} />
       <dl className="mt-5 grid gap-x-8 gap-y-4 sm:grid-cols-2">
         <div>
           <dt className="text-muted-foreground flex items-center gap-2 text-xs font-semibold uppercase">
@@ -300,6 +308,10 @@ export async function AdminBookings({
   }
 
   const bookings = bookingsResult.data ?? [];
+  const payments = await listBookingPaymentSummaries(
+    bookings.map((booking) => booking.id),
+    admin,
+  );
   const totalCount = bookingsResult.count ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / 10));
   const isFiltered =
@@ -787,6 +799,7 @@ export async function AdminBookings({
                 <li key={booking.id}>
                   <BookingCard
                     booking={booking}
+                    payment={payments[booking.id]}
                     cooks={cooksResult.data}
                     occurrences={occurrencesResult.data.filter(
                       (occurrence) => occurrence.booking_id === booking.id,
