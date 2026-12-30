@@ -188,7 +188,7 @@ export async function loadWorkforceData(
             p_booking_ids: ids,
             p_date: date,
           })
-          .order("cook_id")
+          .order("booking_id")
           .range(from, to),
       "legacy parent reservations",
     );
@@ -273,6 +273,7 @@ export async function loadWorkforceBookability(
           p_occurrence_id: request.occurrence_id,
           p_date: date,
         })
+        .order("cook_id")
         .range(from, to),
     "request-specific bookability",
   );
