@@ -13,6 +13,7 @@ import {
   loadCapacityForecast,
   loadPeakConcurrentForecast,
   loadHiringClassification,
+  loadWorkforceWindowForecast,
 } from "@/lib/database/workforce";
 import { getIndiaDateKey } from "@/lib/cook-schedule";
 import { formatTimeInIndia } from "@/lib/format-time";
@@ -89,6 +90,7 @@ export async function AdminWorkforce({
       availabilityOverrides,
       requests,
       attendance,
+      leave,
     },
     planningSettings,
     forecast7,
@@ -96,6 +98,9 @@ export async function AdminWorkforce({
     forecast30,
     peakForecast7,
     hiring7,
+    windowForecast7,
+    hiring15,
+    hiring30,
   ] = await Promise.all([
     loadWorkforceData(admin, date),
     loadWorkforcePlanningSettings(admin),
@@ -104,6 +109,9 @@ export async function AdminWorkforce({
     loadCapacityForecast(admin, date, 30, areaId),
     loadPeakConcurrentForecast(admin, date, 7, areaId),
     loadHiringClassification(admin, date, 7, areaId),
+    loadWorkforceWindowForecast(admin, date, 7, areaId),
+    loadHiringClassification(admin, date, 15, areaId),
+    loadHiringClassification(admin, date, 30, areaId),
   ]);
   const mealId = first(params.meal) ?? "breakfast_lunch";
   const selectedMeal = planningSettings.windows.find(
@@ -179,6 +187,13 @@ export async function AdminWorkforce({
   ).length;
   const activeCount = workforce.filter((entry) => entry.cook.is_active).length;
   const registeredCount = cooks.length;
+  const inactiveCount = cooks.filter((cook) => !cook.is_active).length;
+  const pendingLeaveCount = leave.filter(
+    (request) => request.status === "pending",
+  ).length;
+  const approvedLeaveCount = leave.filter(
+    (request) => request.status === "approved",
+  ).length;
   const scheduledCookIds = new Set(
     occurrences
       .filter(
@@ -436,6 +451,13 @@ export async function AdminWorkforce({
             note: "All stored cook profiles",
           },
           {
+            label: "Inactive cooks",
+            value: inactiveCount,
+            icon: Users,
+            tone: "bg-muted text-foreground",
+            note: "Profiles not currently active",
+          },
+          {
             label: "Scheduled cooks",
             value: scheduledCookIds.size,
             icon: CalendarDays,
@@ -483,6 +505,20 @@ export async function AdminWorkforce({
             icon: Users,
             tone: "bg-muted text-foreground",
             note: `${workforce.length - activeCount} inactive profiles`,
+          },
+          {
+            label: "Approved leave today",
+            value: approvedLeaveCount,
+            icon: Clock3,
+            tone: "bg-sun-soft text-warning-foreground",
+            note: "Blocks the selected date",
+          },
+          {
+            label: "Pending leave today",
+            value: pendingLeaveCount,
+            icon: Clock3,
+            tone: "bg-muted text-foreground",
+            note: "Does not block allocation",
           },
           {
             label: "Attendance recorded",
@@ -646,6 +682,83 @@ export async function AdminWorkforce({
               );
             })}
           </div>
+
+          {windowForecast7.length > 0 && (
+            <section
+              aria-labelledby="hourly-window-demand"
+              className="mt-5 border-border rounded-xl border p-4"
+            >
+              <h3 id="hourly-window-demand" className="font-serif text-xl">
+                Hourly locality demand
+              </h3>
+              <p className="text-muted-foreground mt-1 text-sm">
+                Observed overlapping visits use exact intervals; available cooks
+                are free for the complete hour and remain within the 480-minute
+                workload cap.
+              </p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                {windowForecast7
+                  .filter((row) => row.service_date === date)
+                  .map((row) => (
+                    <div
+                      key={`${row.service_date}:${row.area_id}:${row.hour}`}
+                      className="border-border rounded-lg border p-3 text-sm"
+                    >
+                      <p className="font-bold">
+                        {period(row.hour)} · {row.area_name}
+                      </p>
+                      <p className="mt-1 text-muted-foreground">
+                        Peak {row.peak_concurrent_demand} · Available {row.available_cooks}
+                      </p>
+                      <p className="mt-1">
+                        Required with reserve {row.required_cooks}
+                        {row.surplus_cooks < 0
+                          ? ` · Shortage ${Math.abs(row.surplus_cooks)}`
+                          : " · No reserve shortage"}
+                      </p>
+                      <p className="text-muted-foreground mt-1 text-xs">
+                        {row.confirmed_occurrences} observed intervals · {row.confidence}
+                      </p>
+                    </div>
+                  ))}
+              </div>
+            </section>
+          )}
+
+          <section
+            aria-labelledby="hiring-horizons"
+            className="mt-5 border-border rounded-xl border p-4"
+          >
+            <h3 id="hiring-horizons" className="font-serif text-xl">
+              Hiring horizon classifications
+            </h3>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              {[
+                { days: 7, rows: hiring7 },
+                { days: 15, rows: hiring15 },
+                { days: 30, rows: hiring30 },
+              ].map(({ days, rows }) => (
+                <div key={days} className="border-border rounded-lg border p-3 text-sm">
+                  <p className="font-bold">{days}-day outlook</p>
+                  {rows.length === 0 ? (
+                    <p className="text-muted-foreground mt-2 text-xs">
+                      Insufficient forecast data.
+                    </p>
+                  ) : (
+                    rows.map((row) => (
+                      <div key={row.area_id} className="mt-2">
+                        <p>{row.area_name}</p>
+                        <p className="text-muted-foreground text-xs">
+                          {row.classification.replaceAll("_", " ").toLowerCase()} ·
+                          {" "}{row.shortage_dates} shortage dates
+                        </p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
 
           {selectedMealForecastRows.length === 0 ? (
             <p role="status" className="bg-sun-soft mt-5 rounded-xl p-4 text-sm">

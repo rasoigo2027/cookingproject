@@ -10,6 +10,7 @@ const loadWorkforceBookability = vi.hoisted(() => vi.fn());
 const loadCapacityForecast = vi.hoisted(() => vi.fn());
 const loadPeakConcurrentForecast = vi.hoisted(() => vi.fn());
 const loadHiringClassification = vi.hoisted(() => vi.fn());
+const loadWorkforceWindowForecast = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/database/workforce", () => ({
   loadWorkforceData,
   loadWorkforcePlanningSettings,
@@ -17,6 +18,7 @@ vi.mock("@/lib/database/workforce", () => ({
   loadCapacityForecast,
   loadPeakConcurrentForecast,
   loadHiringClassification,
+  loadWorkforceWindowForecast,
 }));
 vi.mock("@/app/actions/customer-sign-out", () => ({ signOutPortal: vi.fn() }));
 vi.mock("@/app/actions/admin-cook-localities", () => ({
@@ -89,6 +91,7 @@ describe("admin workforce view", () => {
     loadCapacityForecast.mockResolvedValue([]);
     loadPeakConcurrentForecast.mockResolvedValue([]);
     loadHiringClassification.mockResolvedValue([]);
+    loadWorkforceWindowForecast.mockResolvedValue([]);
     loadWorkforceData.mockReset();
     loadWorkforceData.mockResolvedValue({
       ...operational,

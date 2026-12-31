@@ -1205,6 +1205,29 @@ export type Database = {
           reason: string;
         }[];
       };
+      admin_workforce_window_forecast: {
+        Args: {
+          p_start_date: string;
+          p_days: number;
+          p_area_id: string | null;
+        };
+        Returns: {
+          horizon_days: number;
+          service_date: string;
+          area_id: string;
+          area_name: string;
+          hour: number;
+          peak_concurrent_demand: number;
+          confirmed_occurrences: number;
+          available_cooks: number;
+          eligible_cooks: number;
+          required_cooks: number;
+          reserve_required: number;
+          surplus_cooks: number;
+          confidence: "HIGH" | "MEDIUM" | "LOW" | "INSUFFICIENT";
+          limitation: string;
+        }[];
+      };
       admin_workforce_bookability: {
         Args: {
           p_booking_id: string;

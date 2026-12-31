@@ -201,3 +201,23 @@ export const hiringClassificationSchema = z.object({
 export type HiringClassification = z.infer<
   typeof hiringClassificationSchema
 >;
+
+export const workforceWindowForecastSchema = z.object({
+  horizon_days: z.union([z.literal(7), z.literal(15), z.literal(30)]),
+  service_date: z.iso.date(),
+  area_id: z.string(),
+  area_name: z.string(),
+  hour: z.number().int().min(6).max(21),
+  peak_concurrent_demand: z.number().int().nonnegative(),
+  confirmed_occurrences: z.number().int().nonnegative(),
+  available_cooks: z.number().int().nonnegative(),
+  eligible_cooks: z.number().int().nonnegative(),
+  required_cooks: z.number().int().nonnegative(),
+  reserve_required: z.number().int().nonnegative(),
+  surplus_cooks: z.number().int(),
+  confidence: z.enum(["HIGH", "MEDIUM", "LOW", "INSUFFICIENT"]),
+  limitation: z.string(),
+});
+export type WorkforceWindowForecast = z.infer<
+  typeof workforceWindowForecastSchema
+>;

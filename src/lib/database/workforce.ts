@@ -16,6 +16,7 @@ import {
   capacityForecastSchema,
   peakConcurrentForecastSchema,
   hiringClassificationSchema,
+  workforceWindowForecastSchema,
   workforceCapacitySchema,
 } from "@/lib/validation/workforce-availability";
 import { getIndiaDateKey } from "@/lib/cook-schedule";
@@ -133,7 +134,6 @@ export async function loadWorkforceData(
           .from("cook_leave_requests")
           .select("cook_id, leave_date, start_time, end_time, status")
           .eq("leave_date", date)
-          .eq("status", "approved")
           .order("id")
           .range(from, to),
       "approved leave",
@@ -368,6 +368,29 @@ export async function loadHiringClassification(
     const parsed = hiringClassificationSchema.safeParse(row);
     if (!parsed.success)
       throw new Error("The hiring classification contains invalid data.");
+    return parsed.data;
+  });
+}
+
+export async function loadWorkforceWindowForecast(
+  admin: SupabaseClient<Database>,
+  date: string,
+  days: 7 | 15 | 30,
+  areaId: string | null,
+) {
+  const { data, error } = await admin.rpc("admin_workforce_window_forecast", {
+    p_start_date: date,
+    p_days: days,
+    p_area_id: areaId,
+  });
+  if (error)
+    throw new Error(`Unable to load the ${days}-day window forecast.`, {
+      cause: error,
+    });
+  return (data ?? []).map((row) => {
+    const parsed = workforceWindowForecastSchema.safeParse(row);
+    if (!parsed.success)
+      throw new Error("The workforce window forecast contains invalid data.");
     return parsed.data;
   });
 }

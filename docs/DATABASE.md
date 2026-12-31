@@ -597,6 +597,16 @@ window counts. The reserve remains `ceil(peak × 1.20)`.
 `admin_hiring_classification` classifies locality/hour evidence as no shortage,
 temporary, recurring, sustained, long-term or insufficient forecast data.
 Insufficient confidence never invents a hiring recommendation.
+
+### Phase 2 workforce hiring completion
+
+Migration `20270107000100_phase2_workforce_hiring_completion.sql` fixes hiring
+classification so insufficient evidence remains insufficient even when no
+observed shortage row exists. It also adds
+`admin_workforce_window_forecast`, which scans exact visit intervals in 6 AM to
+9 PM hourly windows and combines peak demand with cooks whose shifts cover the
+full window and whose daily cooking/travel/buffer workload remains within
+480 minutes. The RPC remains service-role-only.
 Cook earnings use a per-database cutover stored in `cook_earnings_policy`. Visits scheduled to start from that point are included in estimated earnings only when both the start and finish are recorded. Earlier schedule-based estimates remain separate; like the previous calculation, they use current booking schedules and prices rather than immutable payout records. The cutover does not change `cook_payouts`.
 
 Assigned active cooks can record arrival in `booking_visits.arrived_at` for a confirmed, scheduled visit on its India-local date before the visit ends. Arrival is idempotent and does not change booking status or replace start and finish verification.
