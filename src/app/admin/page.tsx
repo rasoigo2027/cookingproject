@@ -16,17 +16,23 @@ import {
   listActiveCooks,
 } from "@/lib/database/cook-directory";
 import { requireAdminSession } from "@/lib/supabase/admin-session";
+import { getIndiaDateKey } from "@/lib/cook-schedule";
+import { loadAdminCommandMetrics } from "@/lib/database/admin-command-center";
+import { loadCapacityForecast } from "@/lib/database/workforce";
 
 export default async function AdminOverview() {
   const { admin } = await requireAdminSession();
+  const today = getIndiaDateKey(new Date());
   const [
     bookingsResult,
     customersResult,
     applicationsResult,
-    confirmedBookingsResult,
-    completedVisitsResult,
     supportRequestsResult,
     cooksResult,
+    commandMetrics,
+    forecast7,
+    forecast15,
+    forecast30,
   ] = await Promise.all([
     listAdminBookings(admin, 5),
     admin
@@ -37,19 +43,14 @@ export default async function AdminOverview() {
       .select("user_id", { count: "exact", head: true })
       .eq("status", "pending"),
     admin
-      .from("customer_bookings")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "confirmed"),
-    admin
-      .from("booking_visits")
-      .select("id", { count: "exact", head: true })
-      .is("occurrence_id", null)
-      .not("completed_at", "is", null),
-    admin
       .from("cook_support_requests")
       .select("id", { count: "exact", head: true })
       .neq("status", "resolved"),
     listActiveCooks(admin),
+    loadAdminCommandMetrics(admin, today),
+    loadCapacityForecast(admin, today, 7, null),
+    loadCapacityForecast(admin, today, 15, null),
+    loadCapacityForecast(admin, today, 30, null),
   ]);
 
   if (bookingsResult.error) {
@@ -65,16 +66,6 @@ export default async function AdminOverview() {
   if (applicationsResult.error) {
     throw new Error("Unable to load pending cook applications.", {
       cause: applicationsResult.error,
-    });
-  }
-  if (confirmedBookingsResult.error) {
-    throw new Error("Unable to load confirmed booking totals.", {
-      cause: confirmedBookingsResult.error,
-    });
-  }
-  if (completedVisitsResult.error) {
-    throw new Error("Unable to load completed visit totals.", {
-      cause: completedVisitsResult.error,
     });
   }
   if (supportRequestsResult.error) {
@@ -106,24 +97,35 @@ export default async function AdminOverview() {
     },
     {
       label: "Confirmed bookings",
-      value: confirmedBookingsResult.count ?? 0,
-      detail: "Current booking series",
+      value: commandMetrics.confirmed_parent_bookings,
+      detail: `${commandMetrics.future_dated_visits} future dated visits`,
       href: "/admin/bookings?status=confirmed",
       icon: CalendarDays,
     },
     {
       label: "Completed visits",
-      value: completedVisitsResult.count ?? 0,
-      detail: "Verified by both customer codes",
+      value:
+        commandMetrics.completed_occurrence_visits +
+        commandMetrics.completed_legacy_visits,
+      detail: `${commandMetrics.completed_occurrence_visits} occurrence-linked · ${commandMetrics.completed_legacy_visits} legacy`,
       href: "/admin/completed-visits",
       icon: CalendarDays,
     },
     {
       label: "Active cooks",
-      value: cooksResult.data?.length ?? 0,
-      detail: "Approved and available",
+      value: commandMetrics.active_cooks,
+      detail: `${commandMetrics.available_today} available · ${commandMetrics.eligible_today} eligible today`,
       href: "/admin/cooks",
       icon: ChefHat,
+    },
+    {
+      label: "Assigned and unassigned visits",
+      value:
+        commandMetrics.future_dated_visits -
+        commandMetrics.unassigned_occurrences,
+      detail: `${commandMetrics.unassigned_occurrences} unassigned · ${commandMetrics.conflicting_occurrences} conflicts`,
+      href: "/admin/bookings",
+      icon: CalendarDays,
     },
     {
       label: "Customers",
@@ -179,6 +181,152 @@ export default async function AdminOverview() {
             </Link>
           );
         })}
+      </section>
+
+      <section
+        aria-labelledby="command-center-forecast"
+        className="rg-card mt-6 p-5 sm:p-6"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="text-primary text-sm font-bold">Capacity planning</p>
+            <h2 id="command-center-forecast" className="mt-1 font-serif text-2xl">
+              7 / 15 / 30-day outlook
+            </h2>
+          </div>
+          <Link
+            href="/admin/workforce"
+            className="rg-action rg-action--secondary"
+          >
+            Open workforce
+          </Link>
+        </div>
+        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+          {[
+            { days: 7, rows: forecast7 },
+            { days: 15, rows: forecast15 },
+            { days: 30, rows: forecast30 },
+          ].map(
+            ({ days, rows: forecastRows }) => {
+              const shortages = forecastRows.filter(
+                (row) => row.surplus_cooks < 0,
+              ).length;
+              const insufficient = forecastRows.filter(
+                (row) => row.confidence === "INSUFFICIENT",
+              ).length;
+              const peak = forecastRows.reduce(
+                (maximum, row) =>
+                  Math.max(maximum, row.required_cooks),
+                0,
+              );
+              return (
+                <div
+                  key={days}
+                  className="border-border rounded-xl border p-4"
+                >
+                  <p className="text-muted-foreground text-sm font-semibold">
+                    Next {days} days
+                  </p>
+                  <p className="mt-2 font-serif text-3xl tabular-nums">
+                    {shortages}
+                  </p>
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    locality/window shortages · peak reserve {peak}
+                  </p>
+                  {insufficient > 0 && (
+                    <p className="mt-2 text-xs font-semibold">
+                      {insufficient} insufficient-data rows
+                    </p>
+                  )}
+                </div>
+              );
+            },
+          )}
+        </div>
+      </section>
+
+      <section aria-labelledby="command-center-alerts" className="mt-6">
+        <h2 id="command-center-alerts" className="font-serif text-2xl">
+          Operational alerts
+        </h2>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          {[
+            {
+              show: commandMetrics.unassigned_occurrences > 0,
+              title: "Unassigned occurrences",
+              detail: `${commandMetrics.unassigned_occurrences} future confirmed visits need a cook`,
+              href: "/admin/bookings",
+            },
+            {
+              show: commandMetrics.conflicting_occurrences > 0,
+              title: "Scheduling conflicts",
+              detail: `${commandMetrics.conflicting_occurrences} overlap or travel conflicts detected today`,
+              href: "/admin/bookings",
+            },
+            {
+              show: commandMetrics.approved_leave_next_30 > 0,
+              title: "Upcoming approved leave",
+              detail: `${commandMetrics.approved_leave_next_30} approved leave dates in the next 30 days`,
+              href: "/admin/leave",
+            },
+            {
+              show: commandMetrics.locality_coverage_gaps > 0,
+              title: "Locality coverage gaps",
+              detail: `${commandMetrics.locality_coverage_gaps} active cooks lack complete locality coverage`,
+              href: "/admin/cooks",
+            },
+            {
+              show: forecast7.some((row) => row.surplus_cooks < 0),
+              title: "7-day staffing shortage",
+              detail: "At least one locality/window is below the 20% reserve requirement",
+              href: "/admin/workforce",
+            },
+            {
+              show:
+                forecast7.some((row) => row.confidence === "INSUFFICIENT") ||
+                forecast15.some((row) => row.confidence === "INSUFFICIENT") ||
+                forecast30.some((row) => row.confidence === "INSUFFICIENT"),
+              title: "Forecast data insufficiency",
+              detail: "Some outlook rows do not have enough supporting history",
+              href: "/admin/workforce",
+            },
+            {
+              show: commandMetrics.missing_or_missed_workflows > 0,
+              title: "Incomplete schedule workflows",
+              detail: `${commandMetrics.missing_or_missed_workflows} missing or missed schedule indicators require review`,
+              href: "/admin/bookings",
+            },
+          ]
+            .filter((alert) => alert.show)
+            .map((alert) => (
+              <Link
+                key={alert.title}
+                href={alert.href}
+                className="border-border bg-sun-soft/40 focus-visible:outline-primary/50 rounded-xl border p-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                <p className="font-semibold">{alert.title}</p>
+                <p className="text-muted-foreground mt-1 text-sm">
+                  {alert.detail}
+                </p>
+              </Link>
+            ))}
+          {![
+            commandMetrics.unassigned_occurrences,
+            commandMetrics.conflicting_occurrences,
+            commandMetrics.approved_leave_next_30,
+            commandMetrics.locality_coverage_gaps,
+            commandMetrics.missing_or_missed_workflows,
+          ].some(Boolean) &&
+            !forecast7.some(
+              (row) =>
+                row.surplus_cooks < 0 ||
+                row.confidence === "INSUFFICIENT",
+            ) && (
+              <p className="border-border text-muted-foreground rounded-xl border border-dashed p-4">
+                No current operational alerts are available from the system data.
+              </p>
+            )}
+        </div>
       </section>
 
       <div className="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.8fr)]">

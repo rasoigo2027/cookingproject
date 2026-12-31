@@ -542,6 +542,23 @@ profiles, onboarding, activation or assignments. Request-specific assignment
 still uses the existing allocation and `admin_workforce_bookability` authority.
 Recurring revalidation cron remains unchanged and disabled.
 
+### Phase 6 unified admin command center
+
+Migration `20270104000100_admin_command_center.sql` adds the read-only
+service-role RPC `admin_command_center_metrics`. It aggregates parent confirmed
+bookings separately from normalized future dated visits and occurrence/legacy
+completed visits. Active cooks are reported separately from eligible and
+available today counts; request-context bookability is reported only for
+existing future requests that have at least one bookable cook.
+
+The RPC also reports unassigned/conflicting occurrences, pending and approved
+leave, locality coverage gaps, 7-day forecast shortages/insufficient rows,
+missing schedule workflow indicators and the 30-day approved-leave count.
+The `/admin` overview reuses this RPC and the existing Phase 5
+`admin_capacity_forecast` RPC. It does not count parent bookings again as
+occurrences, and it does not present active or merely eligible cooks as
+aggregate request-bookable capacity.
+
 The RISE foundation adds versioned `visit_duration_rules` and `calculate_visit_duration`, which returns a rule, duration, and version or `operational_review` when a combination is unsupported or ambiguous. Only `service_role` can publish a complete new version through `publish_visit_duration_rules`; existing versions remain unchanged. `calculate_cook_daily_workload` totals explicitly supplied cooking, travel, and buffer minutes against 480 minutes; missing values are rejected. Settings record the temporary 20-minute estimate per trip between customer visits and the 6-minute buffer per visit. `calculate_rise_subscription_period` returns start-inclusive, end-exclusive seven-day or monthly periods, with monthly renewals anchored to the original start date and clamped to shorter months. Admins can set a separate RISE hourly cooking rate for each plan; unset rates are reported as `rate_not_configured` rather than assigned a price. `calculate_rise_cooking_price` calculates from supplied cooking minutes and rounds the total once to a whole rupee. These preview calculations and the temporary travel estimate are not used by booking allocation; the transition buffer is used alongside the separately configured locality travel times. The existing booking and earnings rules remain in effect.
 
 `calculate_rise_subscription_visit_dates` generates the working dates in one RISE subscription period, excluding an explicitly supplied ISO weekday off (Monday = 1, Sunday = 7). It only calculates dates: it does not choose the weekly off, create visits, check cook availability or capacity, or confirm bookings. Existing recurring bookings are unchanged.

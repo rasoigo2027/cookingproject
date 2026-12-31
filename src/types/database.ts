@@ -1065,6 +1065,10 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      admin_command_center_metrics: {
+        Args: { p_today: string | null };
+        Returns: Json;
+      };
       preview_booking_occurrences: {
         Args: { p_booking_id: string };
         Returns: Json;
