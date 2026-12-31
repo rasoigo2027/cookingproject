@@ -43,7 +43,7 @@ async function signInByPhone(
 
 test("authenticated cook submits and cancels pending leave", async ({ page }) => {
   const phone = process.env.STAGING_COOK_PHONE ?? "";
-  if (!/^9\d{9}$/.test(phone))
+  if (!/^\d{10}$/.test(phone))
     throw new Error("STAGING_COOK_PHONE must be a 10-digit test mobile number.");
   await signInByPhone(page, phone, "cook");
   await expect(page).toHaveURL(/\/cook\/application-status|\/cook\/dashboard/);
@@ -61,10 +61,17 @@ test("authenticated cook submits and cancels pending leave", async ({ page }) =>
 test("authenticated admin leave view is protected and role-authorized", async ({
   page,
 }) => {
-  const phone = process.env.STAGING_ADMIN_PHONE ?? "";
-  if (!/^9\d{9}$/.test(phone))
-    throw new Error("STAGING_ADMIN_PHONE must be a 10-digit test mobile number.");
-  await signInByPhone(page, phone, "admin");
+  const email = process.env.STAGING_ADMIN_EMAIL ?? "";
+  test.skip(!email, "Requires an authorized staging admin email and email OTP.");
+  await page.goto("/admin/login");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByRole("button", { name: "Send email code" }).click();
+  await expect(page.getByText(/sent|code/i)).toBeVisible();
+  const otp = process.env.STAGING_TEST_OTP ?? "";
+  if (!/^\d{6}$/.test(otp))
+    throw new Error("STAGING_TEST_OTP must be a six-digit test OTP.");
+  await page.getByLabel("OTP digit 1 of 6").fill(otp);
+  await page.getByRole("button", { name: "Verify and continue" }).click();
   await page.goto("/admin/leave");
   await expect(page).not.toHaveURL(/\/admin\/login/);
   await expect(page.getByText("Leave requests")).toBeVisible();
