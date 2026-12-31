@@ -63,7 +63,7 @@ export default async function CookDashboardPage() {
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
         <Link
           href="/cook/schedule"
-          className="rg-card hover:border-primary p-6 transition-all hover:-translate-y-0.5"
+          className="rg-card portal-stat-enter portal-card-hover hover:border-primary p-6"
         >
           <span className="text-primary bg-sage-soft grid size-10 place-items-center rounded-full">
             <CalendarDays size={19} aria-hidden="true" />
@@ -71,14 +71,14 @@ export default async function CookDashboardPage() {
           <p className="mt-5 font-serif text-3xl">{upcoming.length}</p>
           <p className="text-muted-foreground mt-1 text-sm">Upcoming visits</p>
         </Link>
-        <div className="rg-card p-6">
+        <div className="rg-card portal-stat-enter portal-card-hover p-6">
           <span className="bg-sun-soft text-warning-foreground grid size-10 place-items-center rounded-full">
             <ChefHat size={19} aria-hidden="true" />
           </span>
           <p className="mt-5 font-serif text-3xl">{bookings.length}</p>
           <p className="text-muted-foreground mt-1 text-sm">Schedule entries</p>
         </div>
-        <div className="rg-card p-6">
+        <div className="rg-card portal-stat-enter portal-card-hover p-6">
           <span className="bg-clay-soft text-accent grid size-10 place-items-center rounded-full">
             <Clock3 size={19} aria-hidden="true" />
           </span>

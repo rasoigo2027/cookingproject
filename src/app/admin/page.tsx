@@ -162,7 +162,7 @@ export default async function AdminOverview() {
             <Link
               key={metric.label}
               href={metric.href}
-              className="rg-card bg-background hover:border-primary focus-visible:outline-primary/50 p-5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2"
+              className="rg-card portal-stat-enter portal-card-hover bg-background hover:border-primary focus-visible:outline-primary/50 p-5 focus-visible:outline-2 focus-visible:outline-offset-2"
             >
               <div className="flex items-start justify-between gap-3">
                 <p className="text-muted-foreground text-sm font-semibold">

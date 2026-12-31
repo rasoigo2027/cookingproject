@@ -28,8 +28,8 @@ export function PortalLoginForm({
   const title = portal === "cook" ? "Cook sign in" : "Admin sign in";
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-16">
-      <section className="rg-surface p-6 sm:p-10">
+    <div className="portal-content-enter mx-auto grid max-w-6xl gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-16">
+      <section className="rg-surface portal-card-hover p-6 sm:p-10">
         <p className="text-accent text-xs font-bold tracking-[0.18em] uppercase">
           RasoiGo {portal} portal
         </p>
@@ -165,9 +165,9 @@ export function PortalLoginForm({
         )}
       </section>
 
-      <aside className="bg-primary text-on-primary relative isolate overflow-hidden rounded-[2rem] bg-[linear-gradient(135deg,var(--primary-deep)_0%,var(--primary)_100%)] p-7 shadow-[0_24px_70px_rgba(87,58,82,0.18)] sm:p-10 lg:p-12">
+      <aside className="bg-primary text-on-primary hero-ambient relative isolate overflow-hidden rounded-[2rem] bg-[linear-gradient(135deg,var(--primary-deep)_0%,var(--primary)_100%)] p-7 shadow-[0_24px_70px_rgba(87,58,82,0.18)] sm:p-10 lg:p-12">
         <span
-          className="pointer-events-none absolute -top-20 -right-20 size-56 rounded-full border border-white/10"
+          className="hero-ambient__glow hero-ambient__glow--saffron pointer-events-none"
           aria-hidden="true"
         />
         <div className="relative z-10">

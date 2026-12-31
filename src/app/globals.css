@@ -53,6 +53,72 @@
 }
 
 @layer components {
+  .portal-enter {
+    animation: portal-enter 420ms cubic-bezier(.22,.61,.36,1) both;
+  }
+
+  .portal-content-enter {
+    animation: portal-content-enter 520ms cubic-bezier(.22,.61,.36,1) 80ms both;
+  }
+
+  .portal-nav-link {
+    transition:
+      transform 180ms ease,
+      border-color 180ms ease,
+      background-color 180ms ease,
+      color 180ms ease,
+      box-shadow 180ms ease;
+  }
+
+  .portal-nav-link:hover {
+    transform: translateX(2px);
+  }
+
+  .portal-stat-enter {
+    animation: portal-stat-enter 480ms cubic-bezier(.22,.61,.36,1) both;
+  }
+
+  .portal-stat-enter:nth-child(2) {
+    animation-delay: 60ms;
+  }
+
+  .portal-stat-enter:nth-child(3) {
+    animation-delay: 120ms;
+  }
+
+  .portal-stat-enter:nth-child(4) {
+    animation-delay: 180ms;
+  }
+
+  .portal-stat-enter:nth-child(5) {
+    animation-delay: 240ms;
+  }
+
+  .portal-stat-enter:nth-child(6) {
+    animation-delay: 300ms;
+  }
+
+  .portal-card-hover {
+    transition:
+      transform 220ms cubic-bezier(.22,.61,.36,1),
+      border-color 220ms ease,
+      box-shadow 220ms ease;
+  }
+
+  .portal-card-hover:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 16px 38px rgba(46, 40, 42, 0.09);
+  }
+
+  .portal-pulse {
+    animation: portal-pulse 2.4s ease-in-out infinite;
+  }
+
+  .portal-section-divider {
+    height: 1px;
+    background: linear-gradient(90deg, var(--border), transparent);
+  }
+
   .rg-surface {
     border: 1px solid var(--border);
     border-radius: var(--radius-panel);
@@ -155,6 +221,46 @@
   .rg-action:disabled {
     cursor: not-allowed;
     opacity: 0.6;
+  }
+}
+
+@keyframes portal-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes portal-content-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes portal-stat-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes portal-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--saffron) 14%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--saffron) 5%, transparent);
   }
 }
 

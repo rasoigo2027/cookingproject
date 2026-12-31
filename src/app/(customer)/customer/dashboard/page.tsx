@@ -133,7 +133,7 @@ export default async function CustomerDashboard() {
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
         <Link
           href="/customer/bookings"
-          className="rg-card bg-background hover:border-accent p-6 transition-all hover:-translate-y-0.5"
+          className="rg-card portal-stat-enter portal-card-hover bg-background hover:border-accent p-6"
         >
           <span className="bg-clay-soft text-accent grid size-10 place-items-center rounded-full">
             <CalendarDays size={19} aria-hidden="true" />
@@ -143,7 +143,7 @@ export default async function CustomerDashboard() {
         </Link>
         <Link
           href="/customer/addresses"
-          className="rg-card bg-background hover:border-primary p-6 transition-all hover:-translate-y-0.5"
+          className="rg-card portal-stat-enter portal-card-hover bg-background hover:border-primary p-6"
         >
           <span className="text-primary bg-sage-soft grid size-10 place-items-center rounded-full">
             <MapPin size={19} aria-hidden="true" />
@@ -153,7 +153,7 @@ export default async function CustomerDashboard() {
         </Link>
         <Link
           href="/customer/bookings"
-          className="rg-card bg-background hover:border-saffron p-6 transition-all hover:-translate-y-0.5"
+          className="rg-card portal-stat-enter portal-card-hover bg-background hover:border-saffron p-6"
         >
           <span className="text-primary bg-sage-soft grid size-10 place-items-center rounded-full">
             <ChefHat size={19} aria-hidden="true" />
