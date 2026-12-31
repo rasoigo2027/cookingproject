@@ -12,7 +12,10 @@ import {
   planningSettingsSchema,
   timeFromMinutes,
 } from "@/lib/workforce-planning";
-import { workforceCapacitySchema } from "@/lib/validation/workforce-availability";
+import {
+  capacityForecastSchema,
+  workforceCapacitySchema,
+} from "@/lib/validation/workforce-availability";
 import { getIndiaDateKey } from "@/lib/cook-schedule";
 
 const PAGE_SIZE = 500;
@@ -277,4 +280,28 @@ export async function loadWorkforceBookability(
         .range(from, to),
     "request-specific bookability",
   );
+}
+
+export async function loadCapacityForecast(
+  admin: SupabaseClient<Database>,
+  date: string,
+  days: 7 | 15 | 30,
+  areaId: string | null,
+) {
+  const { data, error } = await admin.rpc("admin_capacity_forecast", {
+    p_start_date: date,
+    p_days: days,
+    p_area_id: areaId,
+  });
+  if (error) {
+    throw new Error(`Unable to load the ${days}-day capacity forecast.`, {
+      cause: error,
+    });
+  }
+  return (data ?? []).map((row) => {
+    const parsed = capacityForecastSchema.safeParse(row);
+    if (!parsed.success)
+      throw new Error("The capacity forecast contains invalid data.");
+    return parsed.data;
+  });
 }

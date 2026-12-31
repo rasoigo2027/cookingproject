@@ -10,6 +10,7 @@ import {
   loadWorkforceData,
   loadWorkforcePlanningSettings,
   loadWorkforceBookability,
+  loadCapacityForecast,
 } from "@/lib/database/workforce";
 import { getIndiaDateKey } from "@/lib/cook-schedule";
 import { formatTimeInIndia } from "@/lib/format-time";
@@ -18,7 +19,10 @@ import {
   summarizeOccurrenceDemand,
   workforceHour,
 } from "@/lib/workforce";
-import { calculateHiringRecommendation } from "@/lib/workforce-planning";
+import {
+  calculateHiringRecommendation,
+  summarizeCapacityForecast,
+} from "@/lib/workforce-planning";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 
@@ -58,11 +62,13 @@ export async function AdminWorkforce({
   const date = first(params.date) ?? getIndiaDateKey(new Date());
   const rawHour = first(params.hour) ?? "9";
   const areaId = first(params.area) || null;
+  const forecastHorizon = Number(first(params.forecast) ?? "7");
   const hour = Number(rawHour);
   const requestId = first(params.request) || null;
   if (
     !z.iso.date().safeParse(date).success ||
     !/^(?:[6-9]|1[0-9]|20)$/.test(rawHour) ||
+    ![7, 15, 30].includes(forecastHorizon) ||
     (areaId !== null && !z.uuid().safeParse(areaId).success) ||
     (requestId !== null &&
       !/^(?:legacy|occurrence):[0-9a-f-]{36}$/i.test(requestId))
@@ -82,9 +88,15 @@ export async function AdminWorkforce({
       requests,
     },
     planningSettings,
+    forecast7,
+    forecast15,
+    forecast30,
   ] = await Promise.all([
     loadWorkforceData(admin, date),
     loadWorkforcePlanningSettings(admin),
+    loadCapacityForecast(admin, date, 7, areaId),
+    loadCapacityForecast(admin, date, 15, areaId),
+    loadCapacityForecast(admin, date, 30, areaId),
   ]);
   const mealId = first(params.meal) ?? "breakfast_lunch";
   const selectedMeal = planningSettings.windows.find(
@@ -231,6 +243,20 @@ export async function AdminWorkforce({
       Number(selectedOnLeave.has(b.cook.id)) -
         Number(selectedOnLeave.has(a.cook.id)) ||
       a.cook.display_name.localeCompare(b.cook.display_name),
+  );
+  const forecastOutlooks = [
+    { days: 7 as const, rows: forecast7 },
+    { days: 15 as const, rows: forecast15 },
+    { days: 30 as const, rows: forecast30 },
+  ];
+  const selectedForecastRows =
+    forecastHorizon === 15
+      ? forecast15
+      : forecastHorizon === 30
+        ? forecast30
+        : forecast7;
+  const selectedMealForecastRows = selectedForecastRows.filter(
+    (row) => row.meal_window_id === mealId,
   );
 
   return (
@@ -488,6 +514,161 @@ export async function AdminWorkforce({
           </p>
         )}
       </section>
+        <section
+          aria-labelledby="capacity-forecast"
+          className="rg-card mt-6 p-5 sm:p-6"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h2 id="capacity-forecast" className="font-serif text-2xl">
+                Capacity planning and hiring outlook
+              </h2>
+              <p className="text-muted-foreground mt-2 max-w-3xl text-sm">
+                Advisory forecast only. Demand uses confirmed future visits and,
+                when available, matching weekday history. Capacity uses Phase 2
+                SQL eligibility, dated availability, approved leave, travel,
+                buffers and the 480-minute daily workload cap.
+              </p>
+            </div>
+            <form method="get" className="flex items-end gap-3">
+              <input type="hidden" name="date" value={date} />
+              <input type="hidden" name="hour" value={rawHour} />
+              <input type="hidden" name="meal" value={mealId} />
+              {areaId && <input type="hidden" name="area" value={areaId} />}
+              <label htmlFor="forecast-horizon" className="text-sm font-bold">
+                Outlook
+                <select
+                  id="forecast-horizon"
+                  name="forecast"
+                  defaultValue={String(forecastHorizon)}
+                  className="rg-field mt-2"
+                >
+                  <option value="7">Next 7 days</option>
+                  <option value="15">Next 15 days</option>
+                  <option value="30">Next 30 days</option>
+                </select>
+              </label>
+              <button className="rg-action rg-action--secondary" type="submit">
+                View
+              </button>
+            </form>
+          </div>
+
+          <div className="mt-5 grid gap-3 sm:grid-cols-3">
+            {forecastOutlooks.map(({ days, rows }) => {
+              const summary = summarizeCapacityForecast(rows);
+              return (
+                <div key={days} className="border-border rounded-xl border p-4">
+                  <p className="text-sm font-bold">{days}-day outlook</p>
+                  <p className="mt-2 font-serif text-3xl tabular-nums">
+                    {summary.status === "INSUFFICIENT_DATA"
+                      ? "No data"
+                      : summary.forecastVisits}
+                  </p>
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    forecast visits · peak reserve {summary.peakRequiredCooks}
+                  </p>
+                  <p className="text-muted-foreground mt-2 text-xs">
+                    {summary.shortageRows > 0
+                      ? `${summary.shortageRows} locality/window shortage rows`
+                      : "No forecast reserve shortages"}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+
+          {selectedMealForecastRows.length === 0 ? (
+            <p role="status" className="bg-sun-soft mt-5 rounded-xl p-4 text-sm">
+              Insufficient data: no active locality or forecast row is available.
+              Demand has not been fabricated.
+            </p>
+          ) : (
+            <div className="mt-5 overflow-x-auto">
+              <table className="w-full min-w-[760px] border-collapse text-sm">
+                <caption className="sr-only">
+                  Locality and meal-window capacity forecast
+                </caption>
+                <thead>
+                  <tr className="border-border border-b text-left">
+                    <th className="py-3 pr-4">Date / locality</th>
+                    <th className="px-3 py-3">Demand</th>
+                    <th className="px-3 py-3">Reserve requirement</th>
+                    <th className="px-3 py-3">Available / eligible</th>
+                    <th className="px-3 py-3">Capacity</th>
+                    <th className="px-3 py-3">Confidence</th>
+                    <th className="py-3 pl-3">Recommendation</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedMealForecastRows.map((row) => (
+                    <tr
+                      key={`${row.service_date}:${row.area_id}:${row.meal_window_id}`}
+                      className="border-border border-b align-top"
+                    >
+                      <td className="py-3 pr-4">
+                        <p className="font-semibold">
+                          {new Intl.DateTimeFormat("en-IN", {
+                            day: "numeric",
+                            month: "short",
+                            timeZone: "Asia/Kolkata",
+                          }).format(new Date(`${row.service_date}T12:00:00+05:30`))}
+                        </p>
+                        <p className="text-muted-foreground text-xs">
+                          {row.area_name}
+                        </p>
+                        <p className="text-muted-foreground mt-1 text-xs">
+                          {row.meal_window_label}
+                        </p>
+                      </td>
+                      <td className="px-3 py-3 tabular-nums">
+                        {row.forecast_visits}
+                        <span className="text-muted-foreground block text-xs">
+                          {row.confirmed_visits} confirmed
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 tabular-nums">
+                        {row.required_cooks}
+                        <span className="text-muted-foreground block text-xs">
+                          20% reserve
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 tabular-nums">
+                        {row.available_cooks} / {row.eligible_cooks}
+                        <span className="text-muted-foreground block text-xs">
+                          available / eligible
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 tabular-nums">
+                        {row.capacity_minutes - row.existing_workload_minutes} min
+                        <span className="text-muted-foreground block text-xs">
+                          residual before 480-min window cap
+                        </span>
+                      </td>
+                      <td className="px-3 py-3">
+                        <p className="font-semibold">{row.confidence}</p>
+                        <p className="text-muted-foreground mt-1 text-xs">
+                          {row.historical_observations} matching history rows
+                        </p>
+                      </td>
+                      <td className="py-3 pl-3">
+                        <p>{row.recommendation}</p>
+                        <p className="text-muted-foreground mt-1 text-xs">
+                          {row.limitation}
+                        </p>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="text-muted-foreground mt-4 text-xs leading-relaxed">
+            Hiring recommendations are advisory and never activate, onboard or
+            change cooks. Request-specific cook assignment must still use the SQL
+            allocation/bookability checks.
+          </p>
+        </section>
       <WorkforceAvailabilityEditor
         cooks={cooks}
         overrides={availabilityOverrides}

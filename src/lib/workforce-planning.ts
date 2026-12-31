@@ -74,6 +74,7 @@ export function calculateHiringRecommendation(
   ) {
     throw new Error("Invalid workforce reserve.");
   }
+
   for (const value of [projectedPeak, eligibleCooks]) {
     if (
       value !== null &&
@@ -94,5 +95,37 @@ export function calculateHiringRecommendation(
     status: "AVAILABLE" as const,
     required,
     additional: Math.max(0, required - eligibleCooks),
+  };
+}
+
+export function summarizeCapacityForecast(
+  rows: readonly {
+    forecast_visits: number;
+    confirmed_visits: number;
+    historical_observations: number;
+    confidence: "HIGH" | "MEDIUM" | "LOW" | "INSUFFICIENT";
+    available_cooks: number;
+    required_cooks: number;
+  }[],
+) {
+  if (rows.length === 0) {
+    return {
+      status: "INSUFFICIENT_DATA" as const,
+      forecastVisits: 0,
+      confirmedVisits: 0,
+      peakRequiredCooks: 0,
+      peakAvailableCooks: 0,
+      shortageRows: 0,
+    };
+  }
+  return {
+    status: "AVAILABLE" as const,
+    forecastVisits: rows.reduce((total, row) => total + row.forecast_visits, 0),
+    confirmedVisits: rows.reduce((total, row) => total + row.confirmed_visits, 0),
+    peakRequiredCooks: Math.max(...rows.map((row) => row.required_cooks)),
+    peakAvailableCooks: Math.max(...rows.map((row) => row.available_cooks)),
+    shortageRows: rows.filter(
+      (row) => row.available_cooks < row.required_cooks,
+    ).length,
   };
 }

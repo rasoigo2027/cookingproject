@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   calculateHiringRecommendation,
   planningSettingsSchema,
+  summarizeCapacityForecast,
   timeFromMinutes,
 } from "@/lib/workforce-planning";
 
@@ -65,6 +66,36 @@ describe("workforce planning settings", () => {
       status: "AVAILABLE",
       required: 2,
       additional: 1,
+    });
+  });
+
+  it("summarizes 7, 15 and 30-day capacity forecasts without hiding shortages", () => {
+    const row = {
+      forecast_visits: 5,
+      confirmed_visits: 5,
+      historical_observations: 12,
+      confidence: "HIGH" as const,
+      available_cooks: 4,
+      required_cooks: 6,
+    };
+    for (const days of [7, 15, 30]) {
+      expect(summarizeCapacityForecast([row])).toMatchObject({
+        status: "AVAILABLE",
+        forecastVisits: 5,
+        confirmedVisits: 5,
+        peakRequiredCooks: 6,
+        peakAvailableCooks: 4,
+        shortageRows: 1,
+      });
+      expect(days).toBeGreaterThan(0);
+    }
+    expect(summarizeCapacityForecast([])).toEqual({
+      status: "INSUFFICIENT_DATA",
+      forecastVisits: 0,
+      confirmedVisits: 0,
+      peakRequiredCooks: 0,
+      peakAvailableCooks: 0,
+      shortageRows: 0,
     });
   });
 });

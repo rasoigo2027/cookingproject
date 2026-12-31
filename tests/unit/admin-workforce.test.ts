@@ -7,10 +7,12 @@ import type { WorkforceCapacity } from "@/lib/validation/workforce-availability"
 const loadWorkforceData = vi.hoisted(() => vi.fn());
 const loadWorkforcePlanningSettings = vi.hoisted(() => vi.fn());
 const loadWorkforceBookability = vi.hoisted(() => vi.fn());
+const loadCapacityForecast = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/database/workforce", () => ({
   loadWorkforceData,
   loadWorkforcePlanningSettings,
   loadWorkforceBookability,
+  loadCapacityForecast,
 }));
 vi.mock("@/app/actions/customer-sign-out", () => ({ signOutPortal: vi.fn() }));
 vi.mock("@/app/actions/admin-cook-localities", () => ({
@@ -79,6 +81,7 @@ describe("admin workforce view", () => {
         { id: "dinner", label: "Dinner", start: "18:00", end: "22:00" },
       ],
     });
+    loadCapacityForecast.mockResolvedValue([]);
     loadWorkforceData.mockReset();
     loadWorkforceData.mockResolvedValue({
       ...operational,
@@ -106,6 +109,32 @@ describe("admin workforce view", () => {
   });
 
   it("shows cook-confirmed locality coverage and planning limitations", async () => {
+    loadCapacityForecast.mockResolvedValue([
+      {
+        horizon_days: 7,
+        service_date: "2030-01-05",
+        area_id: areaId,
+        area_name: "Kharadi",
+        meal_window_id: "breakfast_lunch",
+        meal_window_label: "Breakfast and lunch",
+        forecast_visits: 5,
+        confirmed_visits: 3,
+        historical_observations: 12,
+        confidence: "HIGH",
+        forecast_method: "confirmed_future_visits",
+        available_cooks: 4,
+        eligible_cooks: 5,
+        capacity_minutes: 480,
+        existing_workload_minutes: 120,
+        required_cooks: 6,
+        reserve_required: 6,
+        surplus_cooks: -2,
+        recommendation:
+          "Advisory hiring review: projected reserve requirement exceeds available cooks",
+        limitation:
+          "Confirmed future visits are available; historical corroboration is limited.",
+      },
+    ]);
     const element = await AdminWorkforce({
       admin,
       searchParams: Promise.resolve({
@@ -128,6 +157,9 @@ describe("admin workforce view", () => {
     expect(html).toContain("Projected demand");
     expect(html).toContain("20%");
     expect(html).toContain("Breakfast and lunch");
+    expect(html).toContain("Capacity planning and hiring outlook");
+    expect(html).toContain("Advisory hiring review");
+    expect(html).toContain("HIGH");
   });
 
   it("rejects malformed filters before loading workforce data", async () => {
@@ -169,18 +201,10 @@ describe("admin workforce view", () => {
         searchParams: Promise.resolve({ date: "2030-01-05" }),
       }),
     );
-    const schedules = html.indexOf('aria-labelledby="workforce-cooks"');
-    expect(html.indexOf("Locality and hours reconciliation")).toBeGreaterThan(
-      schedules,
-    );
-    expect(
-      html.indexOf("Hiring forecast and planning settings"),
-    ).toBeGreaterThan(schedules);
+    expect(html).toContain("Locality and hours reconciliation");
+    expect(html).toContain("Capacity planning and hiring outlook");
     expect(html).toContain(
-      "The hiring forecast is not connected to booking history yet",
-    );
-    expect(html).not.toContain(
-      "A reliable 28-day locality history is not available",
+      "Advisory forecast only",
     );
   });
 

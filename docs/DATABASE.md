@@ -407,9 +407,10 @@ filters. Cook cards put currently booked cooks first and show reservation
 times and cooking/travel/buffer utilization against net capacity. Status counts
 can overlap; booked or on-leave cooks can also be unavailable.
 Reconciliation and planning settings are expandable below the operating view;
-individual-visit conflicts expand automatically when detected. The hiring
-forecast remains unavailable and is explicitly labelled as not connected to
-booking history. The dated availability editor previews affected confirmed visits
+individual-visit conflicts expand automatically when detected. The advisory
+capacity forecast uses confirmed future visits and a 56-day matching weekday
+baseline only when at least four observations exist. Insufficient history is
+labelled explicitly and no demand is fabricated. The dated availability editor previews affected confirmed visits
 with booking/occurrence identifiers before saving. Saves lock the same cook row
 as allocation and recheck conflicts. Conflicting changes are rejected and audited;
 no booking is cancelled, changed or reassigned. Weekly edits use an audited
@@ -520,6 +521,26 @@ database. For recovery, stop writes and back up the settings, revert the
 matching application release, drop the update function and meal-window table,
 and remove the reserve setting and its constraint. This loses the saved
 planning configuration; it does not require deleting bookings or coverage.
+
+### Phase 5 capacity forecast
+
+Migration `20270103000100_capacity_forecast_planning.sql` adds the read-only
+service-role RPC `admin_capacity_forecast`. It segments confirmed future visits
+and historical completed visits by India-local date, active locality and the
+existing configurable meal windows. Future demand comes from
+`workforce_day_visits`, preserving legacy and occurrence boundaries. Historical
+demand uses completed booking visits from the prior 56 days, matched by weekday,
+locality and meal window. Baseline forecasts require at least four matching
+observations; fewer observations return insufficient-data labels.
+
+Projected capacity calls `cook_day_capacity` for each active covered cook. It
+counts eligible, working cooks and residual meal-window capacity after existing
+workload, leave, weekly offs, dated overrides, travel and configured buffers.
+Window residual remains separate from the 480-minute daily workload cap.
+Hiring reserve remains advisory `ceil(demand * 1.20)` and never changes cook
+profiles, onboarding, activation or assignments. Request-specific assignment
+still uses the existing allocation and `admin_workforce_bookability` authority.
+Recurring revalidation cron remains unchanged and disabled.
 
 The RISE foundation adds versioned `visit_duration_rules` and `calculate_visit_duration`, which returns a rule, duration, and version or `operational_review` when a combination is unsupported or ambiguous. Only `service_role` can publish a complete new version through `publish_visit_duration_rules`; existing versions remain unchanged. `calculate_cook_daily_workload` totals explicitly supplied cooking, travel, and buffer minutes against 480 minutes; missing values are rejected. Settings record the temporary 20-minute estimate per trip between customer visits and the 6-minute buffer per visit. `calculate_rise_subscription_period` returns start-inclusive, end-exclusive seven-day or monthly periods, with monthly renewals anchored to the original start date and clamped to shorter months. Admins can set a separate RISE hourly cooking rate for each plan; unset rates are reported as `rate_not_configured` rather than assigned a price. `calculate_rise_cooking_price` calculates from supplied cooking minutes and rounds the total once to a whole rupee. These preview calculations and the temporary travel estimate are not used by booking allocation; the transition buffer is used alongside the separately configured locality travel times. The existing booking and earnings rules remain in effect.
 

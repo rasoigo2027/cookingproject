@@ -1123,6 +1123,35 @@ export type Database = {
         Args: { p_date: string };
         Returns: { cook_id: string; capacity: Json }[];
       };
+      admin_capacity_forecast: {
+        Args: {
+          p_start_date: string;
+          p_days: number;
+          p_area_id: string | null;
+        };
+        Returns: {
+          horizon_days: number;
+          service_date: string;
+          area_id: string | null;
+          area_name: string;
+          meal_window_id: "breakfast_lunch" | "evening_snacks" | "dinner";
+          meal_window_label: string;
+          forecast_visits: number;
+          confirmed_visits: number;
+          historical_observations: number;
+          confidence: "HIGH" | "MEDIUM" | "LOW" | "INSUFFICIENT";
+          forecast_method: "confirmed_future_visits" | "historical_weekday_average" | "insufficient_data";
+          available_cooks: number;
+          eligible_cooks: number;
+          capacity_minutes: number;
+          existing_workload_minutes: number;
+          required_cooks: number;
+          reserve_required: number;
+          surplus_cooks: number;
+          recommendation: string;
+          limitation: string;
+        }[];
+      };
       admin_workforce_bookability: {
         Args: {
           p_booking_id: string;

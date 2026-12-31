@@ -128,3 +128,35 @@ export const workforceCapacitySchema = z.object({
   within_capacity: z.boolean(),
 });
 export type WorkforceCapacity = z.infer<typeof workforceCapacitySchema>;
+
+export const capacityForecastSchema = z.object({
+  horizon_days: z.union([z.literal(7), z.literal(15), z.literal(30)]),
+  service_date: z.iso.date(),
+  area_id: z.string().nullable(),
+  area_name: z.string(),
+  meal_window_id: z.enum([
+    "breakfast_lunch",
+    "evening_snacks",
+    "dinner",
+  ]),
+  meal_window_label: z.string(),
+  forecast_visits: z.number().int().nonnegative(),
+  confirmed_visits: z.number().int().nonnegative(),
+  historical_observations: z.number().int().nonnegative(),
+  confidence: z.enum(["HIGH", "MEDIUM", "LOW", "INSUFFICIENT"]),
+  forecast_method: z.enum([
+    "confirmed_future_visits",
+    "historical_weekday_average",
+    "insufficient_data",
+  ]),
+  available_cooks: z.number().int().nonnegative(),
+  eligible_cooks: z.number().int().nonnegative(),
+  capacity_minutes: z.number().int().nonnegative(),
+  existing_workload_minutes: z.number().int().nonnegative(),
+  required_cooks: z.number().int().nonnegative(),
+  reserve_required: z.number().int().nonnegative(),
+  surplus_cooks: z.number().int(),
+  recommendation: z.string(),
+  limitation: z.string(),
+});
+export type CapacityForecast = z.infer<typeof capacityForecastSchema>;
