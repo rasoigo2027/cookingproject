@@ -1,0 +1,737 @@
+# RasoiGo RISE 2.0 - Current-State Audit
+
+Saved: 30 December 2026
+
+## A. Executive summary
+
+RasoiGo already has substantial operational functionality. This is not a
+greenfield implementation. Booking, cook availability, locality coverage,
+leave requests, travel-aware matching, reassignment, visit execution and
+workforce reporting all have meaningful implementations.
+
+However, the complete seven-phase platform is not yet demonstrated or
+production-ready against the stated acceptance criteria. The largest gaps
+are integration, incomplete leave management and missing forecasting, not
+a lack of basic booking infrastructure.
+
+### Most important findings
+
+1. The hiring reserve formula does not match your approved rule.
+   - Required: ceil(demand x 1.20).
+   - Implemented: ceil(demand / 0.80) when reserve is 20%.
+   - Existing tests currently validate the nonconforming formula.
+
+2. The main hiring forecast is not connected to booking history.
+   - Its demand and available-workforce inputs are explicitly null.
+   - No implemented 7-, 15- or 30-day forecasting pipeline was found.
+
+3. Leave management exists, but is incomplete.
+   - Pending, approved and rejected states exist.
+   - Cancellation, duplicate prevention, calendar and preapproval
+     staffing-impact checks are missing.
+   - Leave reason is mandatory, contrary to the optional-reason requirement.
+
+4. Workforce reporting and actual booking eligibility are different
+   calculations.
+   - Reporting considers working windows, bookings and approved leave.
+   - Allocation additionally checks documents, service eligibility and travel.
+   - Therefore, a displayed "available" cook is not necessarily bookable for
+     a particular customer request.
+
+5. The normalized occurrence model is a substantial foundation, but its
+   creation flow is not connected.
+   - Assignment, execution, history and reporting support exist.
+   - No production booking-to-booking_occurrences materialization path was
+     found in the repository.
+
+6. Fresh validation passed, but does not establish full workflow readiness.
+   - 416 tests passed; one database-dependent test skipped.
+   - Full lint and non-emitting type-check passed.
+   - SQL, database concurrency and browser E2E suites were not executed
+     during this audit.
+
+### Audit scope and integrity
+
+- Branch: release/2.0.0
+- HEAD: 8769f8c0bd285a421499d69334045225b439752d
+- Scope included existing committed code and pre-existing uncommitted changes.
+- The tracked-diff fingerprint was identical before and after the audit.
+- No application files, migrations, data, configurations, financial settings
+  or AWS resources were changed during the audit.
+
+Important limitation: Database findings below describe the repository-defined
+schema and SQL implementation. Current deployed migration history, schema
+drift and database runtime behaviour remain UNKNOWN where not independently
+verified.
+
+Source paths below are relative to the repository root.
+
+## B. Seven-phase progress matrix
+
+### Overall status
+
+| Phase | Classification | Assessment |
+|---|---|---|
+| 1. Audit & consolidation | PARTIALLY COMPLETE | Existing architecture and conflicts are now documented. Consolidation and its acceptance baseline are not completed. |
+| 2. Unified Workforce Management | PARTIALLY COMPLETE | Real workforce reporting exists; there is not yet one consistent definition of reporting availability versus allocatable capacity. |
+| 3. Leave & Day-Off Management | PARTIALLY COMPLETE | Submission, review and leave-aware availability exist; several required lifecycle and approval safeguards are missing. |
+| 4. Intelligent Scheduling & Allocation | PARTIALLY COMPLETE | Significant transactional scheduling exists. RISE duration, occurrence creation and the complete lifecycle are not unified. |
+| 5. Capacity Planning & Hiring | PARTIALLY COMPLETE | Availability, peak-demand helpers and planning settings exist. Forecasting is missing and reserve arithmetic is nonconforming. |
+| 6. Unified Admin Command Center | PARTIALLY COMPLETE | Operational pages share an admin portal, but capacity, forecasts, hiring and consistent cross-model metrics are incomplete. |
+| 7. E2E & Production Readiness | BLOCKED | Known functional gaps and missing database/E2E validation prevent acceptance. |
+
+"COMPLETE" below applies only to the explicitly scoped, validated calculation
+or reporting feature, not an entire database-backed workflow.
+
+### Phase 1 - Audit & consolidation
+
+| Requirement | Classification | Evidence / remaining work |
+|---|---|---|
+| Inventory RISE, Workforce, Hiring, cook and booking workflows | COMPLETE | Repository inspection and this report establish the current-state inventory. |
+| Identify overlapping implementations and conflicts | COMPLETE | Legacy/normalized visit models, reporting/allocation differences and disconnected previews are identified below. |
+| Unified architecture and shared rule contracts | PARTIALLY COMPLETE | Shared helpers and SQL matchers exist, but responsibilities remain split. See src/lib/database/workforce.ts:39. |
+| Reuse and safe consolidation plan | PARTIALLY COMPLETE | Reusable foundations are identified; no consolidation or migration has been performed or approved. |
+
+### Phase 2 - Unified Workforce Management
+
+| Requirement | Classification | Evidence / remaining work |
+|---|---|---|
+| Central availability/bookability definition | PARTIALLY COMPLETE | Reporting calculation in src/lib/workforce.ts:149 differs from SQL allocation eligibility. |
+| Working hours and shifts | PARTIALLY COMPLETE | Two windows and an eight-hour limit exist, but windows have fixed morning/evening boundaries. See src/lib/validation/cook-portal.ts:34. |
+| Weekly offs | IMPLEMENTED BUT NOT VERIFIED | Weekday exclusions exist in reporting and matching; the complete database-backed update/allocation workflow was not exercised. |
+| Active/inactive and available/assigned reporting | COMPLETE | Covered by tests/unit/workforce.test.ts. These are reporting states, not proof of request-specific eligibility. |
+| Hourly workforce reporting | COMPLETE | Full-hour availability, bookings and boundary handling are tested in tests/unit/workforce.test.ts. |
+| Locality-wise reporting | COMPLETE | Coverage filtering and unique-cook counting are tested in tests/unit/workforce.test.ts. |
+| Utilization | PARTIALLY COMPLETE | Cooking-time utilization exists; it is not net capacity including travel, buffers and leave-adjusted working time. |
+| RISE integration and date-effective availability | PARTIALLY COMPLETE | Occurrence reads exist, but occurrence creation and future/date-effective availability are not connected. |
+
+### Phase 3 - Leave & Day-Off Management
+
+| Requirement | Classification | Evidence / remaining work |
+|---|---|---|
+| Full-day leave application | IMPLEMENTED BUT NOT VERIFIED | UI, action and SQL exist; full database workflow not executed. See src/app/actions/cook-leave.ts:10. |
+| Optional reason | NOT IMPLEMENTED | Reason is mandatory in supabase/migrations/20261226001000_cook_leave.sql:10 and application validation. |
+| Pending/approved/rejected/cancelled lifecycle | PARTIALLY COMPLETE | Only the first three states exist in supabase/migrations/20261226001000_cook_leave.sql:11. |
+| Admin approval/rejection and history | IMPLEMENTED BUT NOT VERIFIED | Review RPC and audit records exist; mocked action tests passed, database tests were not run. |
+| Leave calendar | NOT IMPLEMENTED | Current src/components/portals/admin-leave.tsx interface is a request list. |
+| Duplicate/overlapping request prevention | NOT IMPLEMENTED | Submission SQL in supabase/migrations/20261226001000_cook_leave.sql:42 inserts without a duplicate/overlap guard. |
+| Booking conflicts before approval | NOT IMPLEMENTED | Existing conflict query considers approved leave, not pending requests awaiting approval. |
+| Staffing shortages before approval | NOT IMPLEMENTED | No preapproval capacity-impact calculation is connected. |
+| Explicit admin override with audit | PARTIALLY COMPLETE | Ordinary decisions are audited; a distinct conflict override workflow is absent. |
+| Pending does not block; approved blocks | PARTIALLY COMPLETE | Verified in reporting logic; SQL matcher and SQL assertions exist but were not executed here. |
+| Capacity refresh after approval | PARTIALLY COMPLETE | Subsequent Workforce requests reload approved leave; no integrated forecast recalculation exists. |
+| Preserve confirmed bookings | IMPLEMENTED BUT NOT VERIFIED | Approval does not cancel bookings; supabase/tests/cook_leave.test.sql asserts preservation, but was not run. |
+
+### Phase 4 - Intelligent Scheduling & Allocation
+
+| Requirement | Classification | Evidence / remaining work |
+|---|---|---|
+| Existing booking data and requested start time | IMPLEMENTED BUT NOT VERIFIED | Customer actions and src/lib/database/customer-bookings.ts:106 connect to scheduling RPCs. |
+| Cooking duration | PARTIALLY COMPLETE | Booking uses party-size/configurable duration; the RISE dish-based duration engine is separate. |
+| Existing bookings, working hours, weekly offs and approved leave | IMPLEMENTED BUT NOT VERIFIED | Present in matching SQL; database integration/concurrency suites were not executed. |
+| Travel-aware allocation | IMPLEMENTED BUT NOT VERIFIED | Saved directional travel times and predecessor/successor checks exist. See supabase/migrations/20261227000400_recurring_travel_neighbours.sql:3. |
+| Overlap prevention and suitable-cook allocation | IMPLEMENTED BUT NOT VERIFIED | Row locks, eligibility rechecks and occurrence exclusion constraints exist. |
+| Rescheduling and cancellation | PARTIALLY COMPLETE | Legacy flows exist; occurrence-backed parent changes are restricted and a full individual-visit rescheduling flow is missing. |
+| Recalculate availability after changes | PARTIALLY COMPLETE | Dynamic reads and recurring revalidation exist; unified capacity/forecast recalculation does not. |
+| Normalized occurrence booking lifecycle | IMPLEMENTED BUT NOT INTEGRATED | Consumers exist, but no production occurrence-materialization writer was found. |
+| Daily cooking + travel + buffer workload cap | IMPLEMENTED BUT NOT INTEGRATED | Workload calculation in supabase/migrations/20261223000200_add_cook_workload_calculation.sql:3 exists independently of allocation. |
+
+### Phase 5 - Capacity Planning & Intelligent Hiring
+
+| Requirement | Classification | Evidence / remaining work |
+|---|---|---|
+| Hourly, peak and locality-wise demand | PARTIALLY COMPLETE | Current interval/occurrence summaries exist; they are not a complete demand forecasting pipeline. |
+| Recurring booking demand | PARTIALLY COMPLETE | Recurrence is expanded for current-date reporting, not integrated into forecasting. |
+| Leave and weekly-off impact | PARTIALLY COMPLETE | Present in availability reporting; not connected to projected staffing demand. |
+| Workforce utilization | PARTIALLY COMPLETE | Descriptive cooking utilization exists, not complete productive-capacity analysis. |
+| Approved 20% reserve rule | PARTIALLY COMPLETE | Configuration/helper exist, but src/lib/workforce-planning.ts:94 uses a nonconforming formula. |
+| 7-, 15- and 30-day forecasts | NOT IMPLEMENTED | No implemented forecasting pipeline found. |
+| Staffing shortages and hiring by locality/window | NOT IMPLEMENTED | Arithmetic foundation exists; real demand/capacity inputs and recommendations are not connected. |
+| Forecast confidence and explanation | NOT IMPLEMENTED | No implemented confidence or recommendation-explanation model found. |
+
+### Phase 6 - Unified Admin Command Center
+
+| Requirement | Classification | Evidence / remaining work |
+|---|---|---|
+| Operations, bookings, Workforce and leave pages | PARTIALLY COMPLETE | Connected through src/app/admin/[section]/page.tsx:31, but remain separate operational views. |
+| Date/locality/hour filters | COMPLETE | Implemented and tested for the Workforce view, not universally across all dashboards. |
+| Available, assigned, leave and utilization reporting | COMPLETE | Available in Workforce with the reporting limitations described here. |
+| Total expected dated bookings | PARTIALLY COMPLETE | Overview counts confirmed parent booking series, not expected dated visits. |
+| Required cooks, hourly shortages and recommended hiring | NOT IMPLEMENTED | Forecast inputs and integrated capacity calculations are missing. |
+| Locality capacity/performance analytics | PARTIALLY COMPLETE | Coverage filtering exists; comparative demand/capacity and trends do not. |
+| Upcoming leave impact | PARTIALLY COMPLETE | Requests and approved conflicts are visible; advance staffing-impact analysis is absent. |
+| Alerts and recommendations | PARTIALLY COMPLETE | Booking/occurrence conflicts exist; predictive shortage/hiring alerts do not. |
+| Consistent overview metrics | PARTIALLY COMPLETE | The completed-visits counter in src/app/admin/page.tsx:44 excludes occurrence-linked visits. |
+
+### Phase 7 - Testing & Production Readiness
+
+| Requirement | Classification |
+|---|---|
+| Fresh unit tests, lint and type-check | COMPLETE, for the checks actually executed |
+| Database allocation/travel/overlap/leave/concurrency validation | IMPLEMENTED BUT NOT VERIFIED |
+| Complete customer/cook/admin browser regression | PARTIALLY COMPLETE |
+| Leave-cancellation and hiring-forecast acceptance tests | BLOCKED - required functionality is missing |
+| Correct reserve business-rule acceptance | BLOCKED - current tests assert the wrong expected result |
+| Performance and query-plan assessment | IMPLEMENTED BUT NOT VERIFIED - no runtime performance evidence |
+| Full integration, production readiness and rollback validation | BLOCKED |
+
+## C. Existing architecture
+
+The application currently has three connected, but not fully unified, layers:
+
+    Next.js customer / cook / admin portals
+                      |
+           Server actions + role guards
+                      |
+           Supabase helpers and SQL RPCs
+                      |
+            PostgreSQL operational data
+
+### 1. Operational booking layer
+
+Existing customer flows use:
+
+- Parent bookings in customer_bookings.
+- Customer addresses, menu snapshots and quotes.
+- SQL matching, booking creation, rescheduling and cancellation.
+- Legacy date-specific reassignment where applicable.
+
+Primary application entry points:
+- src/app/actions/customer-bookings.ts
+- src/lib/database/customer-bookings.ts
+
+### 2. Workforce reporting layer
+
+The loader reads profiles, coverage, confirmed bookings, assignments,
+approved leave, occurrences and conflicts.
+
+TypeScript calculations produce hourly reporting, reservations and utilization.
+
+This is not the full allocation eligibility engine.
+
+Sources:
+- src/lib/database/workforce.ts:39
+- src/lib/workforce.ts:149
+
+### 3. RISE/occurrence foundations
+
+The repository contains:
+
+- Versioned duration rules and operational review.
+- Subscription-date and meal-visit previews.
+- Daily workload/schedule previews.
+- Normalized occurrences.
+- Occurrence assignment, execution, revalidation and history.
+
+However:
+
+- Preview engines have no connected production scheduling consumer.
+- Duration-review actions have no discovered portal caller.
+- The main booking flow does not materialize normalized occurrences.
+
+Recommended architecture: retain SQL allocation as the transactional
+authority; connect existing RISE foundations to it and make reporting
+semantics explicit. Do not build a second scheduling engine.
+
+## D. Implemented functionality
+
+### Already implemented and verified within the available evidence
+
+| Capability | Verification |
+|---|---|
+| Hourly reporting, recurrence expansion, weekday handling and booking boundaries | Passing tests/unit/workforce.test.ts |
+| Unique-cook coverage filtering and interval-union utilization | Same passing tests |
+| Peak simultaneous demand distinguished from "booked at any point in an hour" | Same passing tests |
+| Workforce date context, chart navigation, reservation display and operational hierarchy | Passing tests/unit/admin-workforce.test.ts |
+| Leave-action validation and RPC hand-off | Passing mocked tests/unit/cook-leave-actions.test.ts |
+
+Earlier staging verification also demonstrated the Workforce page reading
+real reservations and updating selected dates/hours. That is historical
+evidence for that page, not certification of the complete platform.
+
+### Implemented, but requiring database/end-to-end verification
+
+- Cook onboarding review and profile/availability management:
+  src/app/actions/cook-portal.ts
+  src/app/actions/admin-cook-applications.ts
+- Transactional booking and rescheduling RPC integration:
+  src/lib/database/customer-bookings.ts
+- Directional locality travel administration:
+  src/app/actions/admin-travel-times.ts
+  src/components/portals/admin-travel-times.tsx
+- Leave submission/review/audit SQL:
+  supabase/migrations/20261226001000_cook_leave.sql
+- Occurrence assignment/reassignment with locks and eligibility checks:
+  supabase/migrations/20261228001100_assign_booking_occurrence.sql
+  supabase/migrations/20261228002000_occurrence_revalidation.sql
+- Legacy and occurrence visit execution:
+  src/app/actions/cook-visits.ts
+  src/app/actions/occurrence-execution.ts
+- Combined completed-service history:
+  src/lib/database/completed-visits.ts
+- Recurring eligibility revalidation and exception records:
+  supabase/migrations/20261228002000_occurrence_revalidation.sql:251
+
+These should be reused, not rebuilt.
+
+## E. Partially implemented functionality
+
+### Availability and shifts
+
+Current updates require:
+
+- Morning window within 06:00-16:00.
+- Evening window within 16:00-21:00.
+- Combined duration no more than eight hours.
+- One shared pair of windows across selected weekdays.
+
+This is more restrictive than flexible, weekday-specific availability.
+No date-effective availability model was found.
+
+Historical Workforce views also use the cook's current windows, so changing
+those windows can change historical utilization denominators.
+
+Evidence:
+- supabase/migrations/20261226000300_cook_split_availability.sql:3
+- src/lib/validation/cook-portal.ts:34
+
+### Leave conflicts
+
+The current conflict report:
+
+- Runs against approved leave.
+- Joins bookings through the parent booking's cook.
+- Does not inspect normalized occurrence assignments or date-specific
+  replacement cooks.
+
+Consequently, it is not a complete preapproval conflict assessment and can
+miss conflicts involving replacement/occurrence cooks.
+
+Evidence:
+- supabase/migrations/20261226001000_cook_leave.sql:154
+
+### Duration and workload
+
+Customer booking duration comes from party-size defaults or a configurable
+duration, through:
+- src/lib/validation/customer-booking.ts:116
+
+The RISE duration and daily workload calculations exist separately.
+The eight-hour availability-window constraint is not equivalent to enforcing
+a daily cooking-plus-travel-plus-buffer workload cap.
+
+### Rescheduling
+
+Parent bookings with individual visits are deliberately protected against
+direct schedule changes. This preserves history, but a complete
+individual-visit rescheduling workflow was not found.
+
+Evidence:
+- supabase/migrations/20261228001200_parent_occurrence_safeguards.sql:36
+
+### Admin metrics
+
+Two confirmed inconsistencies:
+
+- Completed-visits overview excludes occurrence-linked completions.
+- "Active cooks - Approved and available" uses active profiles, not
+  date/time/customer-specific eligibility.
+
+Evidence:
+- src/app/admin/page.tsx:20
+
+## F. Missing functionality
+
+No meaningful implementation was found for:
+
+1. Leave cancellation and its audit transition.
+2. Optional leave reason.
+3. Duplicate/overlapping leave-request prevention.
+4. Leave calendar.
+5. Preapproval staffing-shortage assessment.
+6. Explicit conflict override with an enforced reason and distinct audit event.
+7. Connected 7-, 15- and 30-day demand forecasts.
+8. Forecast confidence and recommendation explanations.
+9. Real hiring recommendations by locality and time window.
+10. A production booking-to-occurrence materialization flow.
+11. A complete individual-occurrence rescheduling flow.
+12. Date-effective, weekday-specific availability planning.
+
+Additional documented Workforce capabilities, not found as completed
+implementations, include the five operational reporting windows, 30-minute
+capacity analysis, weekly staffing trends and demand-versus-bookable-capacity
+comparisons. The current planning model has three meal windows.
+
+Comparison source:
+- docs/Workforce Management & Intelligent Hiring Dashboard.md
+
+Current production locality configuration and any external
+occurrence-generation process are UNKNOWN.
+
+## G. Integration gaps
+
+| Existing foundation | Missing connection |
+|---|---|
+| RISE duration rules and duration previews | Customer booking duration, quote and allocation |
+| Duration-review request/decision actions | Customer request interface, admin review page and subsequent booking |
+| Daily workload/schedule preview | Persisted bookings and allocation decisions |
+| Monthly-package estimator | Actual booking and reservation creation |
+| Normalized occurrences | Production occurrence materialization |
+| Current demand/peak helpers | Historical forecasting and real eligible-workforce inputs |
+| Approved leave | Preapproval impact, complete assignment conflict checks and forecast updates |
+| Unified service history | Admin overview completion count |
+
+Evidence:
+
+- src/app/actions/rise-duration-reviews.ts
+- supabase/migrations/20261224000700_add_rise_daily_schedule_preview.sql:3
+- src/components/portals/monthly-package-estimator.tsx:74
+  (explicitly states that packages cannot be booked)
+- src/components/portals/admin-workforce.tsx:88
+  (main forecast inputs)
+
+The admin route allowlist also does not currently register a duration-review
+page, despite the review action revalidating that URL.
+
+## H. Database audit
+
+### Repository inventory
+
+- 105 migration files.
+- 51 SQL test files.
+
+These are repository counts, not confirmation that all migrations are
+applied to a deployed database.
+
+### Relevant schema groups
+
+| Responsibility | Main objects |
+|---|---|
+| Identity/onboarding | customer_profiles, cook_applications, cook_profiles |
+| Geography | service_areas, customer_addresses, cook_service_areas, locality_travel_times |
+| Booking | customer_bookings, booking_destinations, booking_quotes, service_duration_options |
+| Legacy date overrides | booking_occurrence_assignments, booking_occurrence_assignment_audit |
+| Normalized visits | booking_occurrences, booking_occurrence_assignment_events, booking_parent_change_events |
+| Execution/history | booking_visits, booking_visit_codes, booking_occurrence_execution_events |
+| Leave | cook_leave_requests, cook_leave_audit |
+| Eligibility | cook_documents, cook_document_audit |
+| Planning | platform_settings, workforce_meal_windows |
+| RISE duration | visit_duration_rule_versions, visit_duration_rules, rise_duration_reviews |
+| Revalidation | recurring_occurrence_revalidations, recurring_occurrence_exceptions, occurrence_revalidation_results |
+| Related financial history | Compensation, collection, receipt-allocation and Razorpay Test Mode tables |
+
+Schema sources:
+- supabase/migrations/
+- src/types/database.ts
+
+### Important relationships and safeguards
+
+- Parent bookings own normalized occurrences.
+- Occurrences reference assigned cooks.
+- Assignments and parent changes have separate audit histories.
+- Visits use either legacy booking identity or occurrence identity, never both.
+- Occurrence/date identity is constrained.
+- Normalized occurrence overlaps have database exclusion constraints.
+
+Evidence:
+- supabase/migrations/20261228000600_booking_occurrence_identity.sql:6
+- supabase/migrations/20261228000800_occurrence_visit_identity.sql:9
+
+### Overlapping tables: do not delete blindly
+
+booking_occurrence_assignments and booking_occurrences serve different models:
+
+- The former overrides the cook for a legacy booking/date.
+- The latter represents an individually identified visit.
+
+Likewise, execution and assignment audit tables are not redundant merely
+because they reference the same booking.
+
+Explicit parent-reservation classification and legacy-history protection
+make destructive consolidation unsafe.
+
+Evidence:
+- supabase/migrations/20261228002100_occurrence_parent_reservations.sql
+- supabase/migrations/20261228001900_preserve_legacy_visit_history.sql
+
+### Indexes and performance
+
+Useful indexes/constraints exist for:
+
+- Cook/date and booking/date occurrence access.
+- Approved leave lookup.
+- Coverage lookup.
+- Assignment/event history.
+- Booking and cook overlap prevention.
+
+Source-level performance concerns remain:
+
+- Workforce reads all profiles/coverage and all confirmed recurring bookings
+  before calculating the selected day.
+- Leave administration fetches all request history, then performs in-memory
+  matching.
+- Matching and conflict checks contain nested interval/recurrence queries.
+- Reporting queries do not share one database transaction snapshot.
+
+These are risks to measure, not proven production performance failures.
+Query plans, latency, lock contention and realistic-volume behaviour are
+UNKNOWN.
+
+## I. API audit
+
+The architecture primarily uses Next.js server actions and PostgreSQL RPCs,
+not REST endpoints. Missing REST routes alone are not integration gaps.
+
+### HTTP route handlers
+
+| Endpoint | Implemented purpose |
+|---|---|
+| GET /api/health | Application health response |
+| GET /api/service-areas | Public service-area retrieval |
+| POST /api/geocode/reverse | Authenticated coordinate lookup |
+| GET /api/admin/cook-documents/[id] | Admin-guarded, short-lived document access |
+| POST /api/webhooks/razorpay/test | Razorpay Test Mode webhook processing |
+
+Sources:
+- src/app/api/
+
+### Core action/RPC integrations
+
+| Area | Existing operations |
+|---|---|
+| Booking | Availability search, quote, one-time creation, recurring creation, reschedule and cancel |
+| Cook management | Profile, skills, availability and locality updates |
+| Leave | Submit and approve/reject |
+| Occurrence allocation | Find candidates, assign and reassign |
+| Execution | Legacy arrival/OTP verification and occurrence transitions |
+| Workforce settings | Reserve and meal-window updates |
+| Travel | Save/remove directional locality travel times |
+
+Sources:
+- src/lib/database/customer-bookings.ts
+- src/app/actions/
+
+### Authentication and authorization
+
+Implemented boundaries include:
+
+- Confirmed, allowlisted admin email/phone before service-role client creation.
+- Approved/active cook-session checks.
+- Customer identity/profile checks.
+- SQL RLS and function grants.
+- Separate financial-approver configuration.
+
+Evidence:
+- src/lib/supabase/admin-session.ts:28
+- src/lib/supabase/cook-session.ts
+- src/lib/supabase/customer-session.ts
+
+This confirms implementation, not exhaustive deployed authorization
+verification.
+
+### Duplicate APIs
+
+Legacy and occurrence APIs overlap in business purpose but support different
+identities. Several SQL names are deliberate wrapper/version chains.
+
+No blanket removal is recommended. Missing integrations are primarily
+occurrence creation, duration-review consumption, leave lifecycle completion
+and forecasting.
+
+## J. Business-rule verification
+
+### Reserve formula - confirmed nonconformance
+
+For forecast peak demand 40, available workforce 35, reserve 20%:
+
+| Calculation | Required workforce | Additional hiring |
+|---|---:|---:|
+| Required rule: ceil(40 x 1.20) | 48 | 13 |
+| Current code: ceil(40 / 0.80) | 50 | 15 |
+
+The current formula represents a 25% uplift over demand, not 20%.
+
+Evidence:
+- src/lib/workforce-planning.ts:94
+- tests/unit/workforce-planning.test.ts:49 (expects 50/15)
+
+The max(0, required - available) subtraction itself is implemented correctly.
+
+### Workforce and scheduling rules
+
+| Rule | Finding |
+|---|---|
+| Hourly availability | Verified for reporting; requires a complete free hour, not merely shift overlap. |
+| Locality availability | Coverage-based reporting verified; request-specific eligibility has additional gates. |
+| Working hours | Enforced in application/SQL code; fixed split-window policy remains restrictive. |
+| Weekly offs | Represented by excluded weekdays; database workflow not freshly exercised. |
+| Active/inactive/assigned states | Represented; assignment reporting is not the same as active-profile count. |
+| Utilization | Union of cooking intervals within saved shifts; excludes travel/buffer workload and does not subtract leave from the denominator. |
+| Requested start and full duration | Used by booking helpers and matching; not limited to the reporting hour. |
+| Existing assignments and overlaps | SQL checks, locks and exclusion constraints exist; concurrency validation not run. |
+| Travel | Directional saved routes and buffer checks exist; missing routes fail eligibility rather than assuming zero travel. |
+| Rescheduling/cancellation | Legacy support exists; occurrence-backed lifecycle remains partial. |
+
+### Leave rules
+
+| Rule | Finding |
+|---|---|
+| Pending leave does not block | Implemented; reporting verified, SQL suite not executed. |
+| Approved leave blocks | Implemented in reporting/matching; complete database workflow unverified here. |
+| Rejected leave does not block | Implemented in status filtering. |
+| Cancelled leave | Missing. |
+| Existing booking checks | Approved-parent conflict report only; not a preapproval all-assignment check. |
+| Override/audit | Review audit exists; explicit conflict override is missing. |
+| Capacity recalculation | New reporting reads reflect leave; no forecast pipeline exists to recalculate. |
+
+### Double-counting assessment
+
+There are meaningful safeguards:
+
+- Global reporting filters each cook once.
+- Utilization unions overlapping intervals.
+- Parent classification suppresses occurrence-only parent reservations.
+- Approved leave removes otherwise-free availability rather than repeatedly
+  subtracting a count.
+
+However:
+
+- Ambiguous legacy/occurrence history can intentionally retain reservations
+  and flag conflicts.
+- A cook serving multiple localities must not be counted as independent
+  capacity in each locality and then summed.
+- The integrated forecast does not exist, so its double-counting behaviour
+  is UNKNOWN.
+- The secondary occurrence requirement calculation uses eligible workforce
+  0 and hard-coded reserve 20; it is not a complete hiring recommendation.
+
+Evidence:
+- src/lib/workforce.ts:134
+- src/components/portals/admin-workforce.tsx:119
+
+The existing 28-day recurring eligibility revalidation must not be mistaken
+for a demand forecast.
+
+## K. Test and validation results
+
+### Executed during this audit
+
+| Check | Actual result |
+|---|---|
+| Vitest | 73 files passed; 1 skipped. 416 tests passed; 1 skipped. |
+| Non-emitting TypeScript check | Passed, exit 0 |
+| Full ESLint check | Passed, exit 0 |
+| Tracked-diff integrity comparison | Unchanged |
+
+Commands:
+
+    env -u RASOIGO_DISPOSABLE_DB_CONTAINER pnpm exec vitest run --no-cache --exclude tests/unit/staging-power-script.test.ts
+    pnpm exec tsc --noEmit --incremental false
+    pnpm exec eslint .
+
+Qualifications:
+
+- The skipped test requires a disposable database and writes fixtures.
+- The staging-power test file was explicitly excluded.
+- Passing mocked tests establish action/calculation behaviour, not live SQL
+  or provider behaviour.
+- The passing hiring test currently enshrines the wrong business expectation.
+
+### Not executed during this audit
+
+| Category | Evidence and limitation |
+|---|---|
+| SQL/database tests | 51 files inventoried; not run |
+| Standalone integration tests | 19 harnesses inventoried; not run |
+| Database concurrency | Harnesses exist for critical flows; not run |
+| API integration | Mocked action/route coverage ran; no fresh authenticated live API campaign |
+| Frontend | Component/render assertions ran; no fresh comprehensive browser walkthrough |
+| Browser E2E | 4 spec files covering homepage, catalogue and authentication; not run |
+| Production build | Not rerun because it generates files; earlier successful container build is historical evidence |
+| Performance/load/query plans | Not run |
+| Rollback drill | Not run |
+
+A historical SQL failure involving cancellation cleanup and legacy-history
+retention was encountered earlier in this session. It was not rerun or
+proven resolved during this audit.
+
+Relevant sources:
+- supabase/tests/booking_occurrence_identity.test.sql
+- supabase/migrations/20261228001900_preserve_legacy_visit_history.sql
+
+### CI coverage
+
+Current CI runs lint, type-check, unit tests and build.
+
+It does not establish a complete SQL, database-concurrency or browser-E2E gate.
+
+Staging deployment automation includes container smoke checks and ECS
+stability checks. That is useful deployment infrastructure, not proof of
+business correctness.
+
+Evidence:
+- .github/workflows/ci.yml
+- .github/workflows/deploy-aws-staging.yml
+
+## L. Blockers and risks
+
+| Priority | Risk / blocker | Consequence |
+|---|---|---|
+| High | Nonconforming reserve formula and test expectation | Hiring targets would be wrong once connected. |
+| High | Missing forecast pipeline | Phase 5 and predictive command-center requirements cannot be accepted. |
+| High | Incomplete leave approval/lifecycle | Staffing conflicts are not assessed before approval; cancellation and duplicate handling are absent. |
+| High | Occurrence model lacks production creation integration | Existing occurrence capabilities cannot constitute a complete customer booking lifecycle. |
+| High | Database/concurrency/E2E validation unavailable | Critical scheduling guarantees are not sufficiently demonstrated. |
+| Medium | Reporting availability differs from allocation eligibility | Administrators may interpret planning counts as bookable capacity. |
+| Medium | Mixed legacy/occurrence history | Consolidation can lose history or double-reserve unless existing safeguards are preserved. |
+| Medium | Inconsistent overview metrics | Admin totals can disagree with detailed history. |
+| Medium | Current windows used for historical dates | Historical utilization can change after availability updates. |
+| Medium | Whole-dataset loaders and nested matching | Scaling characteristics remain unmeasured. |
+
+### Decisions requiring explicit approval
+
+- Flexible versus fixed split-window availability policy.
+- Date-effective availability requirements.
+- Leave cancellation, duplicate/overlap and override policy.
+- Occurrence materialization/backfill boundaries.
+- Whether monthly packages belong in the immediate release scope.
+- Forecast inputs and confidence policy.
+
+### Still UNKNOWN
+
+- Applied migration ledger and deployed schema drift.
+- Current cron execution health and revalidation backlog.
+- Completeness of configured locality travel routes.
+- Realistic-volume query performance.
+- Full deployed role/RLS behaviour.
+- Comprehensive payment webhook, refund, payout and live-financial readiness.
+
+No financial approval or payment configuration was changed.
+
+## M. Smallest recommended implementation roadmap
+
+| Phase | Minimal remaining work - reuse existing implementation |
+|---|---|
+| 1. Consolidation baseline | Approve the rule contracts and model boundaries; verify deployed schema/migration state read-only; define focused migration and acceptance plans. Do not delete legacy tables. |
+| 2. Workforce | Keep the current dashboard/loader. Align bookability reporting with canonical SQL eligibility, clarify metric names, and resolve flexible/date-effective availability requirements. |
+| 3. Leave | Extend existing leave tables/actions for cancellation and optional reason; add duplicate protection, pending-request booking/capacity impact, explicit override audit and calendar presentation. |
+| 4. Scheduling | Reuse current matchers, locks and travel rules. Connect RISE duration/review results and occurrence creation to booking; complete individual-visit changes while preserving legacy history. |
+| 5. Capacity/hiring | Correct the reserve helper and expected tests. Feed existing peak/interval helpers with real recurring, locality and leave-aware demand; add 7/15/30-day forecasts and explained recommendations. |
+| 6. Command center | Reuse current admin pages. Correct overview counters and surface the resulting capacity, shortage, leave-impact and hiring data consistently. |
+| 7. Acceptance | Run disposable-database SQL/concurrency tests, add missing cross-role business E2E cases, measure queries/load, and verify deployment/rollback procedures before controlled release. |
+
+### Final distinction
+
+- Implemented and verified: scoped Workforce calculations, reporting
+  components and covered action behaviour.
+- Implemented but requiring verification: substantial SQL scheduling,
+  travel, leave, reassignment and execution workflows.
+- Partially implemented: unified availability, leave lifecycle, duration
+  integration, occurrence lifecycle and command-center metrics.
+- Missing: forecasts, explained hiring recommendations and the specific
+  leave/occurrence capabilities listed above.
+- Requiring integration/consolidation: RISE previews, duration reviews,
+  normalized occurrence creation and common operational metrics.
+
+Audit complete. No implementation, migration or deployment was performed
+as part of the audit. Awaiting approval.

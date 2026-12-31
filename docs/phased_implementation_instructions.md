@@ -1,6 +1,6 @@
 # IMPLEMENTATION STRATEGY – MANDATORY PHASE-WISE EXECUTION
 
-Implement the unified RasoiGo RISE 2.0 Intelligence Platform in the following seven phases.
+Implement the unified RasoiGo RISE 2.1 Intelligence Platform in the following seven phases.
 
 IMPORTANT: Do not implement all seven phases simultaneously. Work sequentially, complete each phase, validate it and then proceed to the next phase.
 
