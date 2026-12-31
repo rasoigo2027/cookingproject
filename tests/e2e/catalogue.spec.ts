@@ -116,6 +116,10 @@ test("catalogue fits narrow mobile viewports without horizontal scrolling", asyn
 test("customers can add more menu items from booking without losing selections or details", async ({
   page,
 }) => {
+  test.skip(
+    process.env.RUN_LOCAL_PHONE_OTP_E2E !== "1",
+    "Requires an owned local Supabase stack with test phone OTP and complete duration migrations.",
+  );
   await page.goto("/login");
   await page.getByLabel("Mobile number").fill("9404857754");
   await page.getByRole("button", { name: "Send WhatsApp code" }).click();
