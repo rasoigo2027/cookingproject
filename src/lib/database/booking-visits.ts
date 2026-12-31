@@ -51,15 +51,29 @@ export function getOccurrenceBookingVisit(
 export type CustomerBookingVisitCodes =
   Database["public"]["Functions"]["ensure_customer_booking_visit"]["Returns"][number];
 
-export function ensureCustomerBookingVisit(
+export async function ensureCustomerBookingVisit(
   supabase: SupabaseClient<Database>,
   bookingId: string,
   serviceDate: string,
+  occurrenceBacked = false,
 ) {
-  return supabase.rpc("ensure_customer_booking_visit", {
+  if (occurrenceBacked) {
+    const existing = await supabase.rpc("can_prepare_customer_legacy_visit", {
+      p_booking_id: bookingId,
+      p_service_date: serviceDate,
+    });
+    if (existing.error)
+      return { data: null, error: existing.error, needsScheduling: false };
+    if (typeof existing.data !== "boolean")
+      throw new Error("Legacy visit reservation response is missing.");
+    if (!existing.data)
+      return { data: null, error: null, needsScheduling: true };
+  }
+  const result = await supabase.rpc("ensure_customer_booking_visit", {
     p_booking_id: bookingId,
     p_service_date: serviceDate,
   });
+  return { ...result, needsScheduling: false };
 }
 
 export async function listCustomerCompletedVisits(

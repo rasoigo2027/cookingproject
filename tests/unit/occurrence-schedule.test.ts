@@ -47,18 +47,22 @@ const visits = [
 function client(
   userId: "original" | "replacement",
   occurrences: object[] = [],
-  backedBookingIds: string[] = [],
+  backedDates: { booking_id: string; service_date: string }[] = [],
 ) {
   return {
-    rpc: (name: string) => ({
-      range: async () => ({
-        data:
-          name === "cook_occurrence_backed_bookings"
-            ? backedBookingIds.map((booking_id) => ({ booking_id }))
-            : occurrences,
-        error: null,
-      }),
-    }),
+    rpc: (name: string) => {
+      const request = {
+        order: () => request,
+        range: async () => ({
+          data:
+            name === "portal_occurrence_reservation_dates"
+              ? backedDates
+              : occurrences,
+          error: null,
+        }),
+      };
+      return request;
+    },
     from(table: string) {
       if (table === "customer_bookings") {
         return {
@@ -164,15 +168,24 @@ describe("occurrence schedule", () => {
     expect(individual?.every((entry) => entry.visits.length === 0)).toBe(true);
   });
 
-  it("does not display a parent booking when occurrences belong to another cook", async () => {
+  it("retains out-of-horizon legacy dates when normalized visits belong to another cook", async () => {
     const result = await listCookSchedule(
-      client("original", [], [booking.id]),
+      client(
+        "original",
+        [],
+        [{ booking_id: booking.id, service_date: "2030-01-08" }],
+      ),
       "original",
     );
-    expect(result.data).toEqual([]);
+    expect(result.data).toHaveLength(1);
+    expect(result.data?.[0].excludedDates).toEqual([
+      "2030-01-08",
+      "2030-01-07",
+    ]);
+    expect(result.data?.[0].visits).toEqual([]);
   });
 
-  it("shows assigned occurrences but not the legacy parent for an occurrence-backed booking", async () => {
+  it("keeps normalized visits distinct while excluding only their source dates from the legacy schedule", async () => {
     const occurrence = {
       occurrence_id: "occurrence-1",
       booking_id: booking.id,
@@ -187,11 +200,20 @@ describe("occurrence schedule", () => {
       destination: null,
     };
     const result = await listCookSchedule(
-      client("original", [occurrence], [booking.id]),
+      client(
+        "original",
+        [occurrence],
+        [{ booking_id: booking.id, service_date: "2030-01-08" }],
+      ),
       "original",
     );
     expect(result.data?.map((row) => row.occurrence_id)).toEqual([
       "occurrence-1",
+      undefined,
+    ]);
+    expect(result.data?.[1].excludedDates).toEqual([
+      "2030-01-08",
+      "2030-01-07",
     ]);
   });
 });

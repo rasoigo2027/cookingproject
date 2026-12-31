@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/app/actions/admin-occurrence", () => ({
   findOccurrenceCooks: vi.fn(),
   reassignOccurrence: vi.fn(),
+  previewOccurrenceReschedule: vi.fn(),
+  rescheduleOccurrence: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/actions/occurrence-execution", () => ({

@@ -568,8 +568,9 @@ select throws_ok($$ select public.assign_booking_occurrence(
  'a8000000-0000-4000-8000-000000000002','Test'); select 1/0 $$,
  '22012',null,'a later error rolls back assignment');
 select is((select count(*)::integer from public.booking_occurrence_assignment_events
- where occurrence_id = 'a8000000-0000-4000-8000-000000000012'),0,
- 'failed assignments leave no audit events');
+ where occurrence_id = 'a8000000-0000-4000-8000-000000000012'
+ and assigned_cook_id is not null),0,
+ 'failed assignments leave no assignment audit events');
 select is((select status from public.booking_occurrences
  where id = 'a8000000-0000-4000-8000-000000000012'),'planned',
  'failed assignments leave the occurrence planned');

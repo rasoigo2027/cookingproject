@@ -22,6 +22,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { AdminOccurrenceReassignment } from "@/components/portals/admin-occurrence-reassignment";
 import { AdminOccurrenceAssignment } from "@/components/portals/admin-occurrence-assignment";
+import { AdminBookingMaterialization } from "@/components/portals/admin-booking-materialization";
+import {
+  materializationResultSchema,
+  bookingScheduleHealthSchema,
+} from "@/lib/validation/occurrence-scheduling";
 import { BookingPaymentRemark } from "@/components/portals/booking-payment-remark";
 import {
   listBookingPaymentSummaries,
@@ -79,6 +84,8 @@ function BookingCard({
   history,
   now,
   payment,
+  scheduleHealth,
+  schedulingAudit,
 }: {
   booking: AdminBooking;
   cooks: Cook[];
@@ -91,6 +98,12 @@ function BookingCard({
   };
   now: number;
   payment: BookingPaymentSummary;
+  scheduleHealth: {
+    missing_visits: number;
+    missed_visits: number;
+    horizon_until: string;
+  };
+  schedulingAudit: Database["public"]["Tables"]["booking_parent_change_events"]["Row"][];
 }) {
   const selectedItems = bookingMenuItemsSnapshotSchema.parse(
     booking.selected_items,
@@ -188,6 +201,97 @@ function BookingCard({
         aria-label="Individual visits"
       >
         <h3 className="font-semibold">Individual visits</h3>
+        {booking.status === "confirmed" && (
+          <AdminBookingMaterialization
+            bookingId={booking.id}
+            missingVisits={scheduleHealth.missing_visits}
+            horizonUntil={scheduleHealth.horizon_until}
+            confirmedCook={booking.cook_name}
+          />
+        )}
+        {scheduleHealth.missed_visits > 0 && (
+          <p role="alert" className="mt-3 text-sm">
+            {scheduleHealth.missed_visits} visits in the last 28 days were not
+            materialized before their scheduled start. Review the retained
+            legacy reservations and contact the customer; do not silently
+            reschedule or create historical visits.
+          </p>
+        )}
+        {schedulingAudit.length > 0 && (
+          <details className="mt-3 text-sm">
+            <summary className="text-primary flex min-h-11 cursor-pointer items-center font-semibold">
+              Booking scheduling audit
+            </summary>
+            <p className="text-muted-foreground mt-2">
+              Recent events only: this page loads the latest 100 scheduling
+              events across displayed bookings. All events remain in the audit
+              trail.
+            </p>
+            <ul className="mt-2 space-y-2">
+              {schedulingAudit.map((event) => {
+                const details = materializationResultSchema.safeParse(
+                  event.details,
+                );
+                return (
+                  <li
+                    key={event.id}
+                    className="bg-muted rounded-xl p-3 break-words"
+                  >
+                    {event.reason} · {event.affected_occurrences} affected
+                    visits
+                    <br />
+                    {new Intl.DateTimeFormat("en-IN", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                      timeZone: "Asia/Kolkata",
+                    }).format(new Date(event.created_at))}
+                    {" · "}Actor {event.actor_id ?? event.actor_kind}
+                    {details.success && (
+                      <div className="mt-2">
+                        <p>
+                          {details.data.created} created ·{" "}
+                          {
+                            details.data.visits.filter(
+                              (visit) => visit.status === "existing",
+                            ).length
+                          }{" "}
+                          skipped ·{" "}
+                          {
+                            details.data.visits.filter(
+                              (visit) => visit.status === "conflict",
+                            ).length
+                          }{" "}
+                          blocked.
+                        </p>
+                        {details.data.visits
+                          .filter((visit) => visit.status === "conflict")
+                          .map((visit) => (
+                            <p
+                              key={`${visit.date}-${visit.start}`}
+                              className="mt-1"
+                            >
+                              {visit.date} {visit.start.slice(0, 5)} IST:{" "}
+                              {visit.reason}
+                            </p>
+                          ))}
+                      </div>
+                    )}
+                    {!details.success &&
+                      event.details &&
+                      typeof event.details === "object" &&
+                      !Array.isArray(event.details) &&
+                      "visits" in event.details && (
+                        <p role="alert" className="mt-2">
+                          Scheduling details could not be read. Refresh or check
+                          the audit record.
+                        </p>
+                      )}
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        )}
         {occurrences.length === 0 ? (
           <p className="text-muted-foreground mt-2 text-sm">
             No individual visits are recorded for this booking. Legacy
@@ -218,8 +322,7 @@ function BookingCard({
         )}
       </section>
       {booking.schedule_type === "recurring" &&
-        booking.status === "confirmed" &&
-        occurrences.length === 0 && (
+        booking.status === "confirmed" && (
           <AdminOccurrenceReassignment
             bookingId={booking.id}
             cooks={cooks.filter((cook) => cook.is_active)}
@@ -308,6 +411,42 @@ export async function AdminBookings({
   }
 
   const bookings = bookingsResult.data ?? [];
+  const [healthResult, schedulingAuditResult] = bookings.length
+    ? await Promise.all([
+        admin.rpc("admin_booking_schedule_health", {
+          p_booking_ids: bookings.map((booking) => booking.id),
+        }),
+        admin
+          .from("booking_parent_change_events")
+          .select("*")
+          .in(
+            "booking_id",
+            bookings.map((booking) => booking.id),
+          )
+          .order("id", { ascending: false })
+          .limit(100),
+      ])
+    : [
+        { data: [], error: null },
+        { data: [], error: null },
+      ];
+  if (
+    healthResult.error ||
+    schedulingAuditResult.error ||
+    !healthResult.data ||
+    !schedulingAuditResult.data
+  )
+    throw new Error("Unable to load scheduling coverage or audit.", {
+      cause: healthResult.error ?? schedulingAuditResult.error,
+    });
+  const healthByBooking = new Map(
+    bookingScheduleHealthSchema
+      .array()
+      .parse(healthResult.data)
+      .map((row) => [row.booking_id, row]),
+  );
+  if (bookings.some((booking) => !healthByBooking.has(booking.id)))
+    throw new Error("Booking scheduling coverage is incomplete.");
   const payments = await listBookingPaymentSummaries(
     bookings.map((booking) => booking.id),
     admin,
@@ -795,24 +934,33 @@ export async function AdminBookings({
             </p>
           ) : (
             <ol className="mt-8 space-y-4">
-              {bookings.map((booking) => (
-                <li key={booking.id}>
-                  <BookingCard
-                    booking={booking}
-                    payment={payments[booking.id]}
-                    cooks={cooksResult.data}
-                    occurrences={occurrencesResult.data.filter(
-                      (occurrence) => occurrence.booking_id === booking.id,
-                    )}
-                    audit={auditResult.data.filter(
-                      (entry) => entry.booking_id === booking.id,
-                    )}
-                    executions={executions}
-                    history={historyResult.data}
-                    now={now}
-                  />
-                </li>
-              ))}
+              {bookings.map((booking) => {
+                const health = healthByBooking.get(booking.id);
+                if (!health)
+                  throw new Error("Booking scheduling coverage is incomplete.");
+                return (
+                  <li key={booking.id}>
+                    <BookingCard
+                      booking={booking}
+                      payment={payments[booking.id]}
+                      scheduleHealth={health}
+                      schedulingAudit={schedulingAuditResult.data.filter(
+                        (event) => event.booking_id === booking.id,
+                      )}
+                      cooks={cooksResult.data}
+                      occurrences={occurrencesResult.data.filter(
+                        (occurrence) => occurrence.booking_id === booking.id,
+                      )}
+                      audit={auditResult.data.filter(
+                        (entry) => entry.booking_id === booking.id,
+                      )}
+                      executions={executions}
+                      history={historyResult.data}
+                      now={now}
+                    />
+                  </li>
+                );
+              })}
             </ol>
           )}
           <nav

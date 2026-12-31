@@ -76,11 +76,13 @@ export function getNextCookVisit(
     | "weekdays"
     | "start_time"
     | "end_time"
-  >,
+  > & { excludedDates?: readonly string[] },
   now: Date,
 ): CookVisitWindow | null {
+  const excludedDates = new Set(booking.excludedDates);
   if (booking.schedule_type === "one_time") {
-    if (!booking.service_date) return null;
+    if (!booking.service_date || excludedDates.has(booking.service_date))
+      return null;
 
     const visit = getCookVisitWindowForDate(booking, booking.service_date);
 
@@ -108,11 +110,11 @@ export function getNextCookVisit(
 
     for (
       let monthOffset = firstMonth;
-      monthOffset <= firstMonth + 1;
+      monthOffset <= firstMonth + Math.max(1, excludedDates.size + 1);
       monthOffset += 1
     ) {
       const date = getMonthlyVisitDate(startDate, monthOffset);
-      if (!date || date < todayKey) continue;
+      if (!date || date < todayKey || excludedDates.has(date)) continue;
 
       const visit = getCookVisitWindowForDate(booking, date);
       if (visit.endAt > now.getTime()) return visit;
@@ -123,12 +125,14 @@ export function getNextCookVisit(
 
   if (!booking.weekdays?.length) return null;
 
-  for (let offset = 0; offset <= 7; offset += 1) {
+  // Each excluded date can defer a weekly schedule by at most one week.
+  for (let offset = 0; offset <= 7 * (excludedDates.size + 1); offset += 1) {
     const candidate = new Date(searchStart + offset * 86_400_000);
     const weekday = candidate.getUTCDay() || 7;
     if (!booking.weekdays.includes(weekday)) continue;
 
     const dateKey = toDateKey(candidate);
+    if (excludedDates.has(dateKey)) continue;
     const visit = getCookVisitWindowForDate(booking, dateKey);
     if (visit.endAt > now.getTime()) return visit;
   }

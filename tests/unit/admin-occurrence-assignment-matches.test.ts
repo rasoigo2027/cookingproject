@@ -10,6 +10,8 @@ vi.mock("react", async (importOriginal) => ({
 vi.mock("@/app/actions/admin-occurrence", () => ({
   findOccurrenceCooks: vi.fn(),
   reassignOccurrence: vi.fn(),
+  previewOccurrenceReschedule: vi.fn(),
+  rescheduleOccurrence: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/actions/occurrence-execution", () => ({
@@ -21,6 +23,7 @@ import { AdminOccurrenceAssignment } from "@/components/portals/admin-occurrence
 
 describe("eligible occurrence cooks", () => {
   it("offers only returned cooks and carries the exact occurrence identity", () => {
+    actionState.mockReturnValue([{}, vi.fn(), false]);
     actionState
       .mockReturnValueOnce([
         {

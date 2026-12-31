@@ -18,3 +18,22 @@ export async function listPortalOccurrenceVisits(
     if (result.data.length < 500) return { data: visits, error: null };
   }
 }
+
+export async function listPortalOccurrenceReservationDates(
+  supabase: SupabaseClient<Database>,
+) {
+  const rows: Database["public"]["Functions"]["portal_occurrence_reservation_dates"]["Returns"] =
+    [];
+  for (let from = 0; ; from += 500) {
+    const result = await supabase
+      .rpc("portal_occurrence_reservation_dates")
+      .order("booking_id")
+      .order("service_date")
+      .range(from, from + 499);
+    if (result.error) return { data: null, error: result.error };
+    if (!result.data)
+      throw new Error("Occurrence reservation dates response is missing.");
+    rows.push(...result.data);
+    if (result.data.length < 500) return { data: rows, error: null };
+  }
+}

@@ -11,6 +11,7 @@ import type {
   AdminAssignmentEvent,
 } from "@/lib/database/admin-bookings";
 import { OccurrenceExecutionControls } from "@/components/portals/occurrence-execution-controls";
+import { AdminOccurrenceReschedule } from "@/components/portals/admin-occurrence-reschedule";
 
 type Occurrence = {
   id: string;
@@ -201,6 +202,7 @@ export function AdminOccurrenceAssignment({
         execution={execution}
         now={now}
       />
+      {canAssign && <AdminOccurrenceReschedule occurrence={occurrence} />}
       {bookingConfirmed && (
         <OccurrenceExecutionControls
           role="admin"
@@ -245,6 +247,16 @@ export function AdminOccurrenceAssignment({
               >
                 Assignment: {event.previous_cook_id ?? "unassigned"} →{" "}
                 {event.assigned_cook_id ?? "unassigned"} · {event.reason}
+                {event.previous_service_date && event.new_service_date && (
+                  <p>
+                    Schedule: {event.previous_service_date}{" "}
+                    {event.previous_start_time?.slice(0, 5)}–
+                    {event.previous_end_time?.slice(0, 5)}
+                    {" → "}
+                    {event.new_service_date} {event.new_start_time?.slice(0, 5)}
+                    –{event.new_end_time?.slice(0, 5)} IST
+                  </p>
+                )}
                 <br />
                 {new Intl.DateTimeFormat("en-IN", {
                   dateStyle: "medium",

@@ -116,13 +116,20 @@ create temporary table travel_created as select public.create_one_time_booking_w
  array['f1000000-0000-4000-8000-000000000013']::uuid[], array[]::uuid[],
  2::smallint, null, 119, 119) as id;
 select is((select count(*)::int from travel_created), 1, 'a customer booking is accepted when travel fits');
-select is(public.reschedule_customer_booking((select id from travel_created),
- 'one_time', (now() at time zone 'Asia/Kolkata')::date + 10, null, null, '10:30', 'keep', null),
- (select id from travel_created), 'a feasible reschedule reuses the saved duration');
-select throws_ok($$ select public.reschedule_customer_booking((select id from travel_created),
- 'one_time', (now() at time zone 'Asia/Kolkata')::date + 10, null, null, '10:29', 'keep', null) $$,
- 'P0001', 'The selected cook is no longer available', 'rescheduling rechecks travel using the stored duration');
-select is((select start_time from public.customer_bookings where id = (select id from travel_created)),
+grant select on travel_created to service_role;
+reset role;
+set local role service_role;
+select is((public.preview_occurrence_reschedule((select id from travel_created),
+ (select id from booking_occurrences where booking_id=(select id from travel_created)),
+ (now() at time zone 'Asia/Kolkata')::date+10,'10:30')->>'duration_minutes')::integer,60,
+ 'an occurrence reschedule preview reuses the saved duration and checks travel');
+select throws_ok($$ select public.reschedule_booking_occurrence((select id from travel_created),
+ (select id from booking_occurrences where booking_id=(select id from travel_created)),
+ (now() at time zone 'Asia/Kolkata')::date+10,'10:30','f1000000-0000-4000-8000-000000000008',
+ (now() at time zone 'Asia/Kolkata')::date+10,'10:29','f1000000-0000-4000-8000-000000000008',
+ 'f1000000-0000-4000-8000-000000000002','Travel regression') $$,
+ 'P0001', 'The selected cook is not eligible or available', 'individual rescheduling rechecks travel using the stored duration');
+select is((select start_time from public.booking_occurrences where booking_id = (select id from travel_created)),
  '10:30'::time, 'failed rescheduling preserves the confirmed booking');
 
 reset role;
@@ -162,15 +169,27 @@ select public.create_one_time_booking_with_quote(
  2::smallint, 105::smallint, 119, 208) as id;
 select is((select service_duration_minutes from public.customer_bookings where id = (select id from selected_travel_booking)),
  105, 'the created booking stores the selected 105-minute service interval');
-select is(public.reschedule_customer_booking((select id from selected_travel_booking),
- 'one_time', (now() at time zone 'Asia/Kolkata')::date + 15, null, null, '10:15', 'keep', null),
- (select id from selected_travel_booking), 'a 105-minute booking can reschedule with an exact travel gap');
-select throws_ok($$ select public.reschedule_customer_booking((select id from selected_travel_booking),
- 'one_time', (now() at time zone 'Asia/Kolkata')::date + 15, null, null, '10:16', 'keep', null) $$,
- 'P0001', 'The selected cook is no longer available',
+grant select on selected_travel_booking to service_role;
+reset role;
+set local role service_role;
+select is(public.reschedule_booking_occurrence((select id from selected_travel_booking),
+ (select id from booking_occurrences where booking_id=(select id from selected_travel_booking)),
+ (now() at time zone 'Asia/Kolkata')::date+15,'09:30','f1000000-0000-4000-8000-000000000008',
+ (now() at time zone 'Asia/Kolkata')::date+15,'10:15','f1000000-0000-4000-8000-000000000008',
+ 'f1000000-0000-4000-8000-000000000002','105-minute travel regression'),
+ (select id from booking_occurrences where booking_id=(select id from selected_travel_booking)),
+ 'a 105-minute individual visit can reschedule with an exact travel gap');
+select throws_ok($$ select public.reschedule_booking_occurrence((select id from selected_travel_booking),
+ (select id from booking_occurrences where booking_id=(select id from selected_travel_booking)),
+ (now() at time zone 'Asia/Kolkata')::date+15,'10:15','f1000000-0000-4000-8000-000000000008',
+ (now() at time zone 'Asia/Kolkata')::date+15,'10:16','f1000000-0000-4000-8000-000000000008',
+ 'f1000000-0000-4000-8000-000000000002','Reject insufficient travel') $$,
+ 'P0001', 'The selected cook is not eligible or available',
  'rescheduling uses the saved 105-minute duration to reject an insufficient next gap');
-select is((select start_time from public.customer_bookings where id = (select id from selected_travel_booking)),
- '10:15'::time, 'failed 105-minute rescheduling leaves the confirmed booking unchanged');
+select is((select start_time from public.booking_occurrences where booking_id = (select id from selected_travel_booking)),
+ '10:15'::time, 'failed 105-minute rescheduling leaves the confirmed visit unchanged');
+select is((select start_time from public.customer_bookings where id=(select id from selected_travel_booking)),
+ '09:30'::time,'individual travel rescheduling preserves the original parent summary');
 
 reset role;
 insert into public.customer_bookings

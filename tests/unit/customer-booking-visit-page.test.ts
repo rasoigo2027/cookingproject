@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   ensure: vi.fn(),
   destinations: vi.fn(),
   occurrenceVisits: vi.fn(),
+  reservationDates: vi.fn(),
   payments: vi.fn(),
 }));
 
@@ -40,6 +41,7 @@ vi.mock("@/lib/database/booking-destinations", () => ({
 }));
 vi.mock("@/lib/database/portal-occurrence-visits", () => ({
   listPortalOccurrenceVisits: mocks.occurrenceVisits,
+  listPortalOccurrenceReservationDates: mocks.reservationDates,
 }));
 vi.mock("@/lib/database/booking-payments", () => ({
   listBookingPaymentSummaries: mocks.payments,
@@ -117,6 +119,7 @@ beforeEach(() => {
   mocks.addresses.mockResolvedValue({ data: [], error: null });
   mocks.destinations.mockResolvedValue({ data: [], error: null });
   mocks.occurrenceVisits.mockResolvedValue({ data: [], error: null });
+  mocks.reservationDates.mockResolvedValue({ data: [], error: null });
   mocks.payments.mockResolvedValue({
     booking: {
       status: "unpaid",
@@ -234,6 +237,64 @@ describe("customer started visits", () => {
     expect(mocks.ensure).not.toHaveBeenCalled();
   });
 
+  it("keeps independent protected legacy execution usable after trusted conversion", async () => {
+    mocks.reservationDates.mockResolvedValue({
+      data: [
+        {
+          booking_id: "booking",
+          service_date: "2030-01-03",
+          primary_occurrences: true,
+        },
+      ],
+      error: null,
+    });
+    const html = await pageHtml();
+    expect(html).toContain("345678");
+    expect(html).not.toContain("verification codes are read-only");
+    expect(mocks.finishCode).toHaveBeenCalledWith({}, "visit");
+  });
+
+  it("does not show the original one-time date as a phantom visit after individual rescheduling", async () => {
+    mocks.started.mockResolvedValue({ data: [], error: null });
+    mocks.bookings.mockResolvedValue({
+      data: [{ ...booking, service_date: "2030-01-03" }],
+      error: null,
+    });
+    mocks.reservationDates.mockResolvedValue({
+      data: [
+        {
+          booking_id: "booking",
+          service_date: "2030-01-03",
+          primary_occurrences: true,
+        },
+      ],
+      error: null,
+    });
+    mocks.occurrenceVisits.mockResolvedValue({
+      data: [
+        {
+          occurrence_id: "rescheduled",
+          booking_id: "booking",
+          service_date: "2030-01-04",
+          start_time: "09:00",
+          end_time: "10:00",
+          duration_minutes: 60,
+          occurrence_status: "scheduled",
+          assigned_cook_id: "cook",
+          cook_name: "Test Cook",
+          execution_status: null,
+          arrived_at: null,
+          visit_id: null,
+        },
+      ],
+      error: null,
+    });
+    const html = await pageHtml();
+    expect(html).toContain("Original booking schedule");
+    expect(html).not.toContain("Visit codes");
+    expect(mocks.ensure).not.toHaveBeenCalled();
+  });
+
   it("shows a late finish code in active bookings, not as past history", async () => {
     const active = await pageHtml();
     expect(active).toContain("Visits in progress");
@@ -267,7 +328,12 @@ describe("customer started visits", () => {
     const html = await pageHtml();
     expect(html).toContain("345678");
     expect(html).toContain("222222");
-    expect(mocks.ensure).toHaveBeenCalledWith({}, "booking", "2030-01-08");
+    expect(mocks.ensure).toHaveBeenCalledWith(
+      {},
+      "booking",
+      "2030-01-08",
+      false,
+    );
   });
 
   it("offers a retry instead of hiding a finish-code error", async () => {

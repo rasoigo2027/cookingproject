@@ -182,11 +182,16 @@ select lives_ok($$ select public.reassign_assigned_booking_occurrence(
  (select visit_day from task15_dates),'c1500000-0000-4000-8000-000000000003',
  'c1500000-0000-4000-8000-000000000004','c1500000-0000-4000-8000-000000000002','Coverage') $$,
  'the exact occurrence can be reassigned');
-select throws_ok($$ select public.reassign_assigned_booking_occurrence(
+select lives_ok($$ select public.reassign_assigned_booking_occurrence(
  'c1500000-0000-4000-8000-000000000007','c1500000-0000-4000-8000-000000000009',
  (select visit_day from task15_dates),'c1500000-0000-4000-8000-000000000003',
  'c1500000-0000-4000-8000-000000000004','c1500000-0000-4000-8000-000000000002','Coverage') $$,
- 'P0001','The occurrence assignment changed; refresh and try again','a stale reassignment is rejected');
+ 'an exact lost-response reassignment retry is idempotent');
+select throws_ok($$ select public.reassign_assigned_booking_occurrence(
+ 'c1500000-0000-4000-8000-000000000007','c1500000-0000-4000-8000-000000000009',
+ (select visit_day from task15_dates),'c1500000-0000-4000-8000-000000000003',
+ 'c1500000-0000-4000-8000-000000000004','c1500000-0000-4000-8000-000000000002','Stale request') $$,
+ 'P0001','The occurrence assignment changed; refresh and try again','a different stale reassignment is rejected');
 select lives_ok($$ select public.reassign_booking_occurrence(
  'c1500000-0000-4000-8000-000000000008',(select legacy_day from task15_dates),
  'c1500000-0000-4000-8000-000000000004','c1500000-0000-4000-8000-000000000002','Legacy coverage') $$,

@@ -18,10 +18,13 @@ Seeded Pune service-area rows are inactive examples for development. They do not
 ## Schema notes
 
 Occurrence-backed recurring bookings use occurrence IDs for assignment and
-revalidation. Booking/date reassignment is retained only for bookings without
-occurrences; existing legacy assignment and exception history is not migrated.
-The existing recurring job checks individual planned and scheduled occurrences
-within its 28-day horizon and reports missing or ineligible cooks to admins.
+revalidation. Trusted original source dates distinguish converted visits from
+retained legacy dates. Booking/date reassignment remains available on those
+retained dates; untouched historical nullable-source adapters retain their
+previous conservative compatibility restrictions. Legacy history is not migrated.
+The existing recurring job can check individual planned and scheduled occurrences
+within its 28-day horizon and report missing or ineligible cooks to admins, but
+recurring revalidation remains operationally disabled.
 Reassignment requires the previously displayed cook ID, rechecks eligibility
 under lock, and records the administrator and reason. Occurrence-backed
 bookings with legacy assignment records require manual review before a parent
@@ -37,6 +40,67 @@ occurrences count as unassigned workforce demand but do not reserve a
 particular cook. The existing leave, locality, travel, actual-visit and workforce
 reserve checks remain in effect. No historical records are reconciled by this
 rule.
+
+### Phase 4 occurrence scheduling
+
+Migration `20270102000100_occurrence_scheduling_integration.sql` integrates the
+existing SQL allocator, composed occurrence matcher and Phase 2 day-capacity
+authority; it does not add another scheduler.
+
+- Quoted one-time and weekly/anchored-monthly creation materialize visits only
+  after the menu and approved duration are finalized. Creation is atomic; an
+  allocation conflict rolls back the new booking. One-time visits use their
+  actual future date; recurring visits cover India today through today + 27.
+- Existing bookings convert only after an authorized admin previews and
+  confirms the parent/horizon signature with a reason. Original cooks are
+  preserved. Protected execution, legacy assignments/audit and open legacy
+  exceptions are reported as per-date conflicts, not silently changed.
+  Confirmations record created/skipped/conflicting dates in existing parent
+  events. Partial retries preserve successful dates and skip duplicate sources.
+- Nullable original source date/time fields are immutable after initialization,
+  with a unique source-slot index. No historical backfill runs in the migration.
+  Cancelled source visits are not recreated. Admin-only individual rescheduling
+  checks the displayed snapshot, preserves duration/parent/siblings, locks cooks
+  in a stable order and records schedule changes in existing assignment events.
+  Exact audited allocation/reassignment/rescheduling retries are no-ops.
+- Request-specific bookability includes documents, cuisine/dietary eligibility,
+  locality, dated split windows, weekly offs, approved leave, directional
+  between-visit travel, configured buffers and the 480-minute daily cap.
+  Cooking, each between-visit travel leg and each visit buffer are counted once.
+  The 20% reserve remains exclusively a staffing calculation.
+- Trusted hybrid bookings retain legacy reservations/history by original date.
+  Independent normalized siblings are never removed by a legacy parent
+  exclusion. Customer/cook projections suppress represented source dates, not
+  rescheduled actual dates or entire trusted parents. Protected legacy execution
+  remains usable; an authorized read-only reservation check prevents customer
+  code preparation from inserting shadow legacy history on unmaterialized dates.
+  History deletion protection and all existing financial safety gates remain
+  unchanged, including conservative same-actual-day legacy payout blocking.
+- Existing admin booking/subscription cards show coverage, assignment/schedule
+  audit, replacement capacity/conflicts and stale/missing revalidation results.
+  Recent parent audit is explicitly limited to 100 events across displayed
+  bookings. Coverage inspection detects missing future visits and bounded
+  recent missed refreshes without creating past visits.
+- Rolling-horizon refresh is manual in this phase. No cron job is enabled or
+  executed. Future automation must invoke the same guarded materializer and
+  retain retry/error visibility. Missed past visits require explicit review,
+  not retroactive automatic allocation. Availability, leave, locality, travel,
+  document, booking and occurrence changes invalidate the existing revalidation
+  cache; the worker produces exceptions without cancelling confirmed bookings.
+
+`supabase/tests/phase4_occurrence_scheduling.test.sql` permits worker execution
+only in the explicitly authorized owned synthetic fixture, with the database
+marker `phase4-occurrences` and cron launch disabled. The deterministic
+`tests/integration/phase4-scheduling-concurrency.mjs` additionally verifies the
+session label, no-network container and absence of published ports. Never run
+these fixtures or the revalidation worker against staging, development or
+production. PostgreSQL fixture results do not establish staging conformance.
+
+Known retained regression gaps: the old split-window SQL suite calls a revoked
+unquoted booking creator; do not restore that grant. The historical parent
+cancellation fixture also fails when automatic cleanup tries to delete protected
+legacy history; this is reproduced on the unchanged Phase 3 baseline and is not
+worked around by removing retention guards.
 
 Occurrence history uses the occurrence ID and the existing execution record;
 legacy history remains separate and possible same-day overlaps are flagged,

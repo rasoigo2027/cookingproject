@@ -2,6 +2,55 @@ import { describe, expect, it } from "vitest";
 import { getNextCookVisit } from "@/lib/cook-schedule";
 
 describe("getNextCookVisit", () => {
+  it("keeps legacy weekly capacity after four normalized source dates, beyond the old seven-day search", () => {
+    const visit = getNextCookVisit(
+      {
+        schedule_type: "recurring",
+        recurrence_frequency: "weekly",
+        service_date: null,
+        subscription_start_date: "2030-01-01",
+        weekdays: [6],
+        start_time: "09:00",
+        end_time: "10:00",
+        excludedDates: ["2030-01-05", "2030-01-12", "2030-01-19", "2030-01-26"],
+      },
+      new Date("2030-01-05T02:30:00Z"),
+    );
+    expect(visit?.serviceDate).toBe("2030-02-02");
+  });
+  it("skips normalized monthly source dates while retaining the calendar anchor", () => {
+    const visit = getNextCookVisit(
+      {
+        schedule_type: "recurring",
+        recurrence_frequency: "monthly",
+        service_date: null,
+        subscription_start_date: "2030-01-31",
+        weekdays: null,
+        start_time: "09:00",
+        end_time: "10:00",
+        excludedDates: ["2030-02-28", "2030-03-31"],
+      },
+      new Date("2030-02-01T02:30:00Z"),
+    );
+    expect(visit?.serviceDate).toBe("2030-04-30");
+  });
+  it("does not resurrect an original one-time source date after individual rescheduling", () => {
+    expect(
+      getNextCookVisit(
+        {
+          schedule_type: "one_time",
+          recurrence_frequency: null,
+          service_date: "2030-01-05",
+          subscription_start_date: null,
+          weekdays: null,
+          start_time: "09:00",
+          end_time: "10:00",
+          excludedDates: ["2030-01-05"],
+        },
+        new Date("2030-01-05T02:30:00Z"),
+      ),
+    ).toBeNull();
+  });
   it("returns the scheduled window for an upcoming one-time visit in India time", () => {
     const visit = getNextCookVisit(
       {

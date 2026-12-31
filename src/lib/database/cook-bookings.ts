@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireLegacyVisit } from "@/lib/database/booking-visits";
 import type { Database } from "@/types/database";
+import { listPortalOccurrenceReservationDates } from "@/lib/database/portal-occurrence-visits";
 
 export type CookBookingAddress = Pick<
   Database["public"]["Tables"]["customer_addresses"]["Row"],
@@ -64,22 +65,6 @@ async function listAssignedCookOccurrences(supabase: SupabaseClient<Database>) {
   }
 }
 
-async function listOccurrenceBackedBookings(
-  supabase: SupabaseClient<Database>,
-) {
-  const rows: { booking_id: string }[] = [];
-  for (let from = 0; ; from += 500) {
-    const result = await supabase
-      .rpc("cook_occurrence_backed_bookings")
-      .range(from, from + 499);
-    if (result.error) return { data: null, error: result.error };
-    if (!result.data)
-      throw new Error("Occurrence-backed booking response is missing.");
-    rows.push(...result.data);
-    if (result.data.length < 500) return { data: rows, error: null };
-  }
-}
-
 export async function listCookSchedule(
   supabase: SupabaseClient<Database>,
   userId: string,
@@ -100,7 +85,7 @@ export async function listCookSchedule(
           "booking_id, service_date, original_cook_id, assigned_cook_id, status",
         ),
       listAssignedCookOccurrences(supabase),
-      listOccurrenceBackedBookings(supabase),
+      listPortalOccurrenceReservationDates(supabase),
     ]);
 
   if (
@@ -139,15 +124,20 @@ export async function listCookSchedule(
       destination: occurrence.destination,
     }),
   );
-  const backedIds = new Set(backedResult.data.map((row) => row.booking_id));
-  const legacyBookings = bookingsResult.data.filter(
-    (booking) => !backedIds.has(booking.id),
-  );
+  const backedDates = new Map<string, string[]>();
+  for (const row of backedResult.data)
+    backedDates.set(row.booking_id, [
+      ...(backedDates.get(row.booking_id) ?? []),
+      row.service_date,
+    ]);
+  const legacyBookings = bookingsResult.data;
   const replacements = assignmentsResult.data.filter(
     (assignment) =>
       assignment.status === "reassigned" &&
       assignment.assigned_cook_id === userId &&
-      !backedIds.has(assignment.booking_id),
+      !backedDates
+        .get(assignment.booking_id)
+        ?.includes(assignment.service_date),
   );
   const replacementIds = [
     ...new Set(replacements.map((assignment) => assignment.booking_id)),
@@ -220,14 +210,17 @@ export async function listCookSchedule(
   const schedule: CookScheduleBooking[] = [
     ...occurrenceBookings,
     ...legacyBookings.map((booking) => {
-      const excludedDates = assignmentsResult.data
-        .filter(
-          (assignment) =>
-            assignment.booking_id === booking.id &&
-            assignment.original_cook_id === userId &&
-            assignment.assigned_cook_id !== userId,
-        )
-        .map((assignment) => assignment.service_date);
+      const excludedDates = [
+        ...(backedDates.get(booking.id) ?? []),
+        ...assignmentsResult.data
+          .filter(
+            (assignment) =>
+              assignment.booking_id === booking.id &&
+              assignment.original_cook_id === userId &&
+              assignment.assigned_cook_id !== userId,
+          )
+          .map((assignment) => assignment.service_date),
+      ];
       return {
         ...booking,
         address: addressesById.get(booking.address_id) ?? null,

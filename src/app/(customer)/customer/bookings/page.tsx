@@ -23,7 +23,10 @@ import { requireCustomerSession } from "@/lib/supabase/customer-session";
 import { bookingMenuItemsSnapshotSchema } from "@/lib/validation/customer-booking";
 import { CompletedVisitHistory } from "@/components/portals/completed-visit-history";
 import { BookingPlaceConfirmation } from "@/components/portals/booking-place-confirmation";
-import { listPortalOccurrenceVisits } from "@/lib/database/portal-occurrence-visits";
+import {
+  listPortalOccurrenceVisits,
+  listPortalOccurrenceReservationDates,
+} from "@/lib/database/portal-occurrence-visits";
 import { OccurrenceExecutionControls } from "@/components/portals/occurrence-execution-controls";
 import { BookingPaymentRemark } from "@/components/portals/booking-payment-remark";
 import { listBookingPaymentSummaries } from "@/lib/database/booking-payments";
@@ -89,11 +92,28 @@ export default async function CustomerBookingsPage({
     ]),
   );
   const now = new Date();
-  const allBookings = bookingsResult.data ?? [];
+  const sourceBookings = bookingsResult.data ?? [];
   const payments = await listBookingPaymentSummaries(
-    allBookings.map((booking) => booking.id),
+    sourceBookings.map((booking) => booking.id),
   );
   const occurrenceVisitsResult = await listPortalOccurrenceVisits(supabase);
+  const reservationDatesResult =
+    await listPortalOccurrenceReservationDates(supabase);
+  if (reservationDatesResult.error || !reservationDatesResult.data)
+    throw new Error("Unable to load occurrence reservation dates.", {
+      cause: reservationDatesResult.error,
+    });
+  const reservationKeys = new Set(
+    reservationDatesResult.data.map(
+      (row) => `${row.booking_id}:${row.service_date}`,
+    ),
+  );
+  const allBookings = sourceBookings.map((booking) => ({
+    ...booking,
+    excludedDates: reservationDatesResult.data
+      .filter((row) => row.booking_id === booking.id)
+      .map((row) => row.service_date),
+  }));
   if (occurrenceVisitsResult.error)
     throw new Error("Unable to load individual visits.", {
       cause: occurrenceVisitsResult.error,
@@ -103,7 +123,28 @@ export default async function CustomerBookingsPage({
     ownBookingIds.has(visit.booking_id),
   );
   const occurrenceBookingIds = new Set(
-    occurrenceVisits.map((visit) => visit.booking_id),
+    [...occurrenceVisits, ...reservationDatesResult.data].map(
+      (visit) => visit.booking_id,
+    ),
+  );
+  const primaryOccurrenceBookingIds = new Set(
+    reservationDatesResult.data
+      .filter((row) => row.primary_occurrences)
+      .map((row) => row.booking_id),
+  );
+  const untrustedOccurrenceBookingIds = new Set(
+    [...occurrenceBookingIds].filter(
+      (id) => !primaryOccurrenceBookingIds.has(id),
+    ),
+  );
+  const activeOccurrenceBookingIds = new Set(
+    occurrenceVisits
+      .filter(
+        (visit) =>
+          visit.occurrence_status !== "completed" &&
+          visit.occurrence_status !== "cancelled",
+      )
+      .map((visit) => visit.booking_id),
   );
   const visibleOccurrenceVisits = occurrenceVisits.filter((visit) => {
     const booking = allBookings.find((item) => item.id === visit.booking_id);
@@ -230,7 +271,7 @@ export default async function CustomerBookingsPage({
       quotedPrice: quoteByBooking.get(booking.id) ?? null,
     };
   });
-  const bookings = (bookingsResult.data ?? []).filter((booking) => {
+  const bookings = allBookings.filter((booking) => {
     if (view === "subscriptions") {
       return (
         booking.status === "confirmed" && booking.schedule_type === "recurring"
@@ -240,6 +281,7 @@ export default async function CustomerBookingsPage({
       return (
         booking.status === "cancelled" ||
         (booking.schedule_type === "one_time" &&
+          !activeOccurrenceBookingIds.has(booking.id) &&
           getNextCookVisit(booking, now) === null &&
           !startedVisitKeys.has(
             `${booking.id}:${booking.service_date ?? ""}`,
@@ -250,7 +292,9 @@ export default async function CustomerBookingsPage({
       );
     }
     return (
-      booking.status === "confirmed" && getNextCookVisit(booking, now) !== null
+      booking.status === "confirmed" &&
+      (getNextCookVisit(booking, now) !== null ||
+        activeOccurrenceBookingIds.has(booking.id))
     );
   });
   const visitCodesByBookingId = new Map<
@@ -259,6 +303,7 @@ export default async function CustomerBookingsPage({
       codes: CustomerBookingVisitCodes | null;
       error: boolean;
       tooEarly: boolean;
+      needsScheduling?: boolean;
     }
   >();
   const visibleStartedVisits = startedVisits.filter((visit) => {
@@ -266,7 +311,8 @@ export default async function CustomerBookingsPage({
     return (
       view !== "history" &&
       booking &&
-      !occurrenceBookingIds.has(visit.booking_id) &&
+      !untrustedOccurrenceBookingIds.has(visit.booking_id) &&
+      !reservationKeys.has(`${visit.booking_id}:${visit.service_date}`) &&
       (view !== "subscriptions" || booking.schedule_type === "recurring")
     );
   });
@@ -283,14 +329,6 @@ export default async function CustomerBookingsPage({
   if (view !== "history") {
     const visitCodeResults = await Promise.all(
       bookings.map(async (booking) => {
-        if (occurrenceBookingIds.has(booking.id)) {
-          return {
-            bookingId: booking.id,
-            codes: null,
-            error: false,
-            tooEarly: false,
-          };
-        }
         const nextVisit = getNextCookVisit(booking, now);
         if (!nextVisit) {
           return {
@@ -300,6 +338,16 @@ export default async function CustomerBookingsPage({
             tooEarly: false,
           };
         }
+        if (
+          untrustedOccurrenceBookingIds.has(booking.id) ||
+          reservationKeys.has(`${booking.id}:${nextVisit.serviceDate}`)
+        )
+          return {
+            bookingId: booking.id,
+            codes: null,
+            error: false,
+            tooEarly: false,
+          };
         if (startedVisitKeys.has(`${booking.id}:${nextVisit.serviceDate}`)) {
           return {
             bookingId: booking.id,
@@ -321,12 +369,14 @@ export default async function CustomerBookingsPage({
           supabase,
           booking.id,
           nextVisit.serviceDate,
+          occurrenceBookingIds.has(booking.id),
         );
         return {
           bookingId: booking.id,
           codes: result.data?.[0] ?? null,
           error: Boolean(result.error),
           tooEarly: false,
+          needsScheduling: result.needsScheduling,
         };
       }),
     );
@@ -336,6 +386,7 @@ export default async function CustomerBookingsPage({
         codes: result.codes,
         error: result.error,
         tooEarly: result.tooEarly,
+        needsScheduling: "needsScheduling" in result && result.needsScheduling,
       });
     }
   }
@@ -377,8 +428,10 @@ export default async function CustomerBookingsPage({
           </Link>
         ))}
       </nav>
-      {startedVisits.some((visit) =>
-        occurrenceBookingIds.has(visit.booking_id),
+      {startedVisits.some(
+        (visit) =>
+          untrustedOccurrenceBookingIds.has(visit.booking_id) ||
+          reservationKeys.has(`${visit.booking_id}:${visit.service_date}`),
       ) && (
         <p
           role="status"
@@ -537,7 +590,9 @@ export default async function CustomerBookingsPage({
         <>
           {view === "history" && bookings.length > 0 && (
             <h2 className="mt-8 font-serif text-2xl">
-              Cancelled or unverified past bookings
+              {bookings.some((booking) => occurrenceBookingIds.has(booking.id))
+                ? "Booking summaries"
+                : "Cancelled or unverified past bookings"}
             </h2>
           )}
           {bookings.length > 0 && (
@@ -566,15 +621,17 @@ export default async function CustomerBookingsPage({
                       <div className="flex flex-wrap items-start justify-between gap-4">
                         <div>
                           <p className="text-accent text-xs font-bold tracking-wider uppercase">
-                            {view === "history"
-                              ? booking.status === "cancelled"
-                                ? "Cancelled booking"
-                                : "Past scheduled visit · not verified"
-                              : booking.schedule_type === "recurring"
-                                ? booking.recurrence_frequency === "monthly"
-                                  ? "Monthly subscription"
-                                  : "Weekly subscription"
-                                : "Upcoming visit"}
+                            {occurrenceBookingIds.has(booking.id)
+                              ? "Booking summary"
+                              : view === "history"
+                                ? booking.status === "cancelled"
+                                  ? "Cancelled booking"
+                                  : "Past scheduled visit · not verified"
+                                : booking.schedule_type === "recurring"
+                                  ? booking.recurrence_frequency === "monthly"
+                                    ? "Monthly subscription"
+                                    : "Weekly subscription"
+                                  : "Upcoming visit"}
                           </p>
                           <h2 className="mt-2 font-serif text-2xl">
                             {booking.cuisine
@@ -587,6 +644,12 @@ export default async function CustomerBookingsPage({
                           {booking.cook_name}
                         </span>
                       </div>
+                      {occurrenceBookingIds.has(booking.id) && (
+                        <p className="text-muted-foreground mt-3 text-sm">
+                          Original booking schedule. Individual visit times and
+                          assigned cooks are shown separately.
+                        </p>
+                      )}
                       <div className="text-muted-foreground mt-5 grid gap-3 text-sm sm:grid-cols-2">
                         <p className="inline-flex items-center gap-2">
                           <CalendarDays size={16} aria-hidden="true" />
@@ -653,7 +716,11 @@ export default async function CustomerBookingsPage({
                         </p>
                       )}
                       {view !== "history" &&
-                        !occurrenceBookingIds.has(booking.id) &&
+                        nextVisit &&
+                        !untrustedOccurrenceBookingIds.has(booking.id) &&
+                        !reservationKeys.has(
+                          `${booking.id}:${nextVisit.serviceDate}`,
+                        ) &&
                         !(
                           nextVisit &&
                           startedVisitKeys.has(
@@ -681,6 +748,16 @@ export default async function CustomerBookingsPage({
                                   Refresh codes
                                 </Link>
                               </div>
+                            ) : visitCodes?.needsScheduling ? (
+                              <p
+                                role="status"
+                                className="text-muted-foreground mt-2 text-sm leading-relaxed"
+                              >
+                                Individual visit details for this date are not
+                                ready yet. Your confirmed booking is unchanged.
+                                Check again after the admin refreshes scheduling
+                                coverage.
+                              </p>
                             ) : visitCodes?.tooEarly ? (
                               <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
                                 Codes will be available closer to your visit.

@@ -135,6 +135,29 @@ export type Database = {
           actor_kind: "user" | "system_payment_expiry";
           reason: string;
           created_at: string;
+          previous_service_date: string | null;
+          new_service_date: string | null;
+          previous_start_time: string | null;
+          new_start_time: string | null;
+          previous_end_time: string | null;
+          new_end_time: string | null;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      booking_parent_change_events: {
+        Row: {
+          id: number;
+          booking_id: string;
+          actor_id: string | null;
+          actor_kind: "user" | "system_payment_expiry";
+          previous_status: string;
+          new_status: string;
+          reason: string;
+          affected_occurrences: number;
+          created_at: string;
+          details: Json;
         };
         Insert: never;
         Update: never;
@@ -150,6 +173,8 @@ export type Database = {
           duration_minutes: number;
           status: "planned" | "scheduled" | "completed" | "cancelled";
           assigned_cook_id: string | null;
+          source_service_date: string | null;
+          source_start_time: string | null;
           created_at: string;
         };
         Insert: never;
@@ -1040,6 +1065,60 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      preview_booking_occurrences: {
+        Args: { p_booking_id: string };
+        Returns: Json;
+      };
+      materialize_booking_occurrences: {
+        Args: {
+          p_booking_id: string;
+          p_actor: string;
+          p_reason: string;
+          p_signature: string;
+        };
+        Returns: Json;
+      };
+      admin_booking_schedule_health: {
+        Args: { p_booking_ids: string[] };
+        Returns: {
+          booking_id: string;
+          missing_visits: number;
+          missed_visits: number;
+          horizon_until: string;
+        }[];
+      };
+      portal_occurrence_reservation_dates: {
+        Args: Record<string, never>;
+        Returns: {
+          booking_id: string;
+          service_date: string;
+          primary_occurrences: boolean;
+        }[];
+      };
+      preview_occurrence_reschedule: {
+        Args: {
+          p_booking_id: string;
+          p_occurrence_id: string;
+          p_date: string;
+          p_start: string;
+        };
+        Returns: Json;
+      };
+      reschedule_booking_occurrence: {
+        Args: {
+          p_booking_id: string;
+          p_occurrence_id: string;
+          p_expected_date: string;
+          p_expected_start: string;
+          p_expected_cook_id: string | null;
+          p_date: string;
+          p_start: string;
+          p_cook_id: string;
+          p_actor: string;
+          p_reason: string;
+        };
+        Returns: string;
+      };
       admin_workforce_capacity: {
         Args: { p_date: string };
         Returns: { cook_id: string; capacity: Json }[];
@@ -1625,8 +1704,13 @@ export type Database = {
           p_cook_id: string;
           p_admin_id: string;
           p_reason: string;
+          p_expected_cook_id?: string;
         };
         Returns: undefined;
+      };
+      preview_legacy_occurrence_reassignment: {
+        Args: { p_booking_id: string; p_service_date: string };
+        Returns: Json;
       };
       unpaid_cook_payout_visits: {
         Args: Record<string, never>;
@@ -2208,6 +2292,10 @@ export type Database = {
           start_otp: string | null;
           end_otp: string | null;
         }[];
+      };
+      can_prepare_customer_legacy_visit: {
+        Args: { p_booking_id: string; p_service_date: string };
+        Returns: boolean;
       };
       get_started_visit_finish_code: {
         Args: { p_visit_id: string };
