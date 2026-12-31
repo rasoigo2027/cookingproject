@@ -21,6 +21,34 @@ export async function AdminLeave({
   const month =
     (Array.isArray(params.month) ? params.month[0] : params.month) ??
     getIndiaDateKey(new Date()).slice(0, 7);
+  const cookFilter =
+    (Array.isArray(params.cook) ? params.cook[0] : params.cook) ?? "";
+  const localityFilter =
+    (Array.isArray(params.locality) ? params.locality[0] : params.locality) ??
+    "";
+  const statusFilter =
+    (Array.isArray(params.status) ? params.status[0] : params.status) ?? "";
+  const dateFrom =
+    (Array.isArray(params.from) ? params.from[0] : params.from) ?? "";
+  const dateTo =
+    (Array.isArray(params.to) ? params.to[0] : params.to) ?? "";
+  if (
+    (cookFilter && !z.uuid().safeParse(cookFilter).success) ||
+    (localityFilter && !z.uuid().safeParse(localityFilter).success) ||
+    (statusFilter &&
+      !["pending", "approved", "rejected", "cancelled"].includes(statusFilter)) ||
+    (dateFrom && !z.iso.date().safeParse(dateFrom).success) ||
+    (dateTo && !z.iso.date().safeParse(dateTo).success) ||
+    (dateFrom && dateTo && dateFrom > dateTo)
+  )
+    return (
+      <PortalShell kind="admin" section="leave">
+        <p role="alert">Those leave filters are not valid.</p>
+        <Link href="/admin/leave" className="text-primary mt-3 inline-flex min-h-11 items-center underline">
+          Reset filters
+        </Link>
+      </PortalShell>
+    );
   if (
     !/^\d{4}-\d{2}$/.test(month) ||
     !z.iso.date().safeParse(`${month}-01`).success
@@ -102,7 +130,20 @@ export async function AdminLeave({
   const visible = requests.filter(
     (request) =>
       request.leave_date >= `${month}-01` && request.leave_date < monthEnd,
-  );
+  ).filter((request) => {
+    if (cookFilter && request.cook_id !== cookFilter) return false;
+    if (statusFilter && request.status !== statusFilter) return false;
+    if (dateFrom && request.leave_date < dateFrom) return false;
+    if (dateTo && request.leave_date > dateTo) return false;
+    if (localityFilter) {
+      return coverage.some(
+        (item) =>
+          item.cook_id === request.cook_id &&
+          item.service_area_id === localityFilter,
+      );
+    }
+    return true;
+  });
   const groups = groupLeaveRequests(requests).filter((group) =>
     group.some((request) => visible.includes(request)),
   );
@@ -141,6 +182,61 @@ export async function AdminLeave({
             />
           </label>
           <button className="rg-action self-end">View month</button>
+        </form>
+        <form
+          method="get"
+          className="rg-card mt-4 grid gap-3 bg-background p-4 sm:grid-cols-2 xl:grid-cols-5"
+        >
+          <input type="hidden" name="month" value={month} />
+          <label className="text-sm font-bold">
+            Cook
+            <select name="cook" defaultValue={cookFilter} className="rg-field mt-2">
+              <option value="">All cooks</option>
+              {cooks.map((cook) => (
+                <option key={cook.id} value={cook.id}>
+                  {cook.display_name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm font-bold">
+            Locality
+            <select name="locality" defaultValue={localityFilter} className="rg-field mt-2">
+              <option value="">All localities</option>
+              {areas.map((area) => (
+                <option key={area.id} value={area.id}>
+                  {area.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm font-bold">
+            Status
+            <select name="status" defaultValue={statusFilter} className="rg-field mt-2">
+              <option value="">All statuses</option>
+              {["pending", "approved", "rejected", "cancelled"].map((status) => (
+                <option key={status} value={status}>
+                  {status[0].toUpperCase() + status.slice(1)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm font-bold">
+            From
+            <input name="from" type="date" defaultValue={dateFrom} className="rg-field mt-2" />
+          </label>
+          <label className="text-sm font-bold">
+            To
+            <input name="to" type="date" defaultValue={dateTo} className="rg-field mt-2" />
+          </label>
+          <div className="flex gap-2 sm:col-span-2 xl:col-span-5">
+            <button className="rg-action rg-action--primary" type="submit">
+              Apply filters
+            </button>
+            <Link href="/admin/leave" className="rg-action rg-action--secondary">
+              Reset
+            </Link>
+          </div>
         </form>
         <p className="my-4 text-sm">
           Pending · Approved · Rejected · Cancelled. Counts below show leave

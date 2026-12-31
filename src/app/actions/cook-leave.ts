@@ -201,3 +201,71 @@ export async function cancelCookLeave(_previous: State, form: FormData) {
 export async function cancelAdminLeave(_previous: State, form: FormData) {
   return cancelLeave(form, true);
 }
+
+export async function overrideCookLeave(
+  _previous: State,
+  form: FormData,
+): Promise<State> {
+  const { admin, userId } = await requireAdminSession();
+  const parsed = z
+    .object({
+      id: z.uuid(),
+      reason: z.string().trim().min(10).max(500),
+    })
+    .safeParse({
+      id: form.get("id"),
+      reason: form.get("overrideReason"),
+    });
+  if (!parsed.success)
+    return {
+      status: "error",
+      message:
+        "Provide a documented capacity-shortage override reason of at least 10 characters.",
+    };
+  const { data, error } = await admin.rpc("override_cook_leave", {
+    p_leave_id: parsed.data.id,
+    p_actor: userId,
+    p_reason: parsed.data.reason,
+    p_capacity_snapshot: {
+      submitted_at: new Date().toISOString(),
+      source: "admin_leave_preview",
+      leave_id: parsed.data.id,
+    },
+  });
+  if (error) {
+    console.error("leave.capacity_override_failed", {
+      code: error.code,
+      message: error.message,
+    });
+    return {
+      status: "error",
+      message:
+        "Capacity override was not saved. Confirmed booking conflicts cannot be overridden.",
+    };
+  }
+  const result = z
+    .object({
+      saved: z.boolean(),
+      reason: z.string().optional(),
+      preview: leavePreviewSchema.optional(),
+    })
+    .safeParse(data);
+  if (!result.success)
+    return {
+      status: "error",
+      message: "Override response was not confirmed. Refresh and review the leave.",
+    };
+  if (!result.data.saved)
+    return {
+      status: "error",
+      message:
+        result.data.reason ??
+        "Override was blocked. Confirmed visits and bookings were not changed.",
+      preview: result.data.preview,
+    };
+  refreshLeave();
+  return {
+    status: "success",
+    message: "Capacity shortage was overridden and audited.",
+  };
+}

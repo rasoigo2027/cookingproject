@@ -11,6 +11,8 @@ import {
   loadWorkforcePlanningSettings,
   loadWorkforceBookability,
   loadCapacityForecast,
+  loadPeakConcurrentForecast,
+  loadHiringClassification,
 } from "@/lib/database/workforce";
 import { getIndiaDateKey } from "@/lib/cook-schedule";
 import { formatTimeInIndia } from "@/lib/format-time";
@@ -86,17 +88,22 @@ export async function AdminWorkforce({
       capacities,
       availabilityOverrides,
       requests,
+      attendance,
     },
     planningSettings,
     forecast7,
     forecast15,
     forecast30,
+    peakForecast7,
+    hiring7,
   ] = await Promise.all([
     loadWorkforceData(admin, date),
     loadWorkforcePlanningSettings(admin),
     loadCapacityForecast(admin, date, 7, areaId),
     loadCapacityForecast(admin, date, 15, areaId),
     loadCapacityForecast(admin, date, 30, areaId),
+    loadPeakConcurrentForecast(admin, date, 7, areaId),
+    loadHiringClassification(admin, date, 7, areaId),
   ]);
   const mealId = first(params.meal) ?? "breakfast_lunch";
   const selectedMeal = planningSettings.windows.find(
@@ -171,6 +178,33 @@ export async function AdminWorkforce({
       ),
   ).length;
   const activeCount = workforce.filter((entry) => entry.cook.is_active).length;
+  const registeredCount = cooks.length;
+  const scheduledCookIds = new Set(
+    occurrences
+      .filter(
+        (occurrence) =>
+          occurrence.assigned_cook_id !== null &&
+          occurrence.status !== "cancelled",
+      )
+      .map((occurrence) => occurrence.assigned_cook_id as string),
+  );
+  const attendanceCount = attendance.filter(
+    (visit) => visit.arrived_at !== null || visit.completed_at !== null,
+  ).length;
+  const overloadedCount = [...capacities.values()].filter(
+    (capacity) =>
+      capacity.schedule_conflict ||
+      !capacity.within_capacity ||
+      (capacity.total_minutes !== null &&
+        capacity.total_minutes > capacity.capacity_minutes),
+  ).length;
+  const underutilizedCount = [...capacities.values()].filter(
+    (capacity) =>
+      capacity.workload_known &&
+      capacity.within_capacity &&
+      capacity.capacity_minutes > 0 &&
+      (capacity.total_minutes ?? 0) <= capacity.capacity_minutes * 0.25,
+  ).length;
   const localityPending = cooks.filter(
     (cook) =>
       !cook.primary_service_area_id ||
@@ -395,6 +429,20 @@ export async function AdminWorkforce({
       >
         {[
           {
+            label: "Registered cooks",
+            value: registeredCount,
+            icon: Users,
+            tone: "bg-muted text-foreground",
+            note: "All stored cook profiles",
+          },
+          {
+            label: "Scheduled cooks",
+            value: scheduledCookIds.size,
+            icon: CalendarDays,
+            tone: "bg-clay-soft text-accent",
+            note: "Assigned to an occurrence",
+          },
+          {
             label: "Free for the full hour",
             value: selected.available.length,
             icon: ChefHat,
@@ -435,6 +483,27 @@ export async function AdminWorkforce({
             icon: Users,
             tone: "bg-muted text-foreground",
             note: `${workforce.length - activeCount} inactive profiles`,
+          },
+          {
+            label: "Attendance recorded",
+            value: attendanceCount,
+            icon: Clock3,
+            tone: "bg-sage-soft text-primary",
+            note: "Arrived or completed today",
+          },
+          {
+            label: "Overloaded cooks",
+            value: overloadedCount,
+            icon: Clock3,
+            tone: "bg-sun-soft text-warning-foreground",
+            note: "Conflict or workload above capacity",
+          },
+          {
+            label: "Underutilized cooks",
+            value: underutilizedCount,
+            icon: ChefHat,
+            tone: "bg-muted text-foreground",
+            note: "Known workload at or below 25%",
           },
         ].map(({ label, value, icon: Icon, tone, note }) => (
           <div className="rg-card min-w-0 p-4 sm:p-5" key={label}>
@@ -663,6 +732,72 @@ export async function AdminWorkforce({
               </table>
             </div>
           )}
+          <div className="mt-5 grid gap-4 lg:grid-cols-2">
+            <section className="border-border rounded-xl border p-4" aria-labelledby="peak-concurrent-demand">
+              <h3 id="peak-concurrent-demand" className="font-serif text-xl">
+                Peak concurrent demand
+              </h3>
+              {peakForecast7.length === 0 ? (
+                <p className="text-muted-foreground mt-2 text-sm">
+                  Insufficient data: no confirmed interval demand is available.
+                </p>
+              ) : (
+                <div className="mt-3 space-y-2">
+                  {peakForecast7.slice(0, 7).map((row) => (
+                    <div
+                      key={`${row.service_date}:${row.area_id}`}
+                      className="flex items-start justify-between gap-3 border-b pb-2 text-sm last:border-b-0"
+                    >
+                      <div>
+                        <p className="font-semibold">
+                          {row.service_date} · {row.area_name}
+                        </p>
+                        <p className="text-muted-foreground text-xs">
+                          {row.confirmed_occurrences} confirmed intervals · {row.confidence}
+                        </p>
+                      </div>
+                      <p className="shrink-0 text-right font-bold">
+                        Peak {row.peak_concurrent_demand}
+                        <span className="text-muted-foreground block text-xs">
+                          Reserve {row.required_cooks}
+                        </span>
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+            <section className="border-border rounded-xl border p-4" aria-labelledby="hiring-classification">
+              <h3 id="hiring-classification" className="font-serif text-xl">
+                Intelligent hiring classification
+              </h3>
+              {hiring7.length === 0 ? (
+                <p className="text-muted-foreground mt-2 text-sm">
+                  Insufficient forecast data.
+                </p>
+              ) : (
+                <div className="mt-3 space-y-3">
+                  {hiring7.map((row) => (
+                    <div
+                      key={row.area_id}
+                      className="border-border rounded-lg border p-3 text-sm"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="font-semibold">{row.area_name}</p>
+                        <p className="text-right font-bold">
+                          {row.classification.replaceAll("_", " ").toLowerCase()}
+                        </p>
+                      </div>
+                      <p className="text-muted-foreground mt-2 text-xs">
+                        {row.shortage_dates} shortage dates · Peak reserve {row.peak_required_cooks} · Available {row.peak_available_cooks} · {row.confidence}
+                      </p>
+                      <p className="mt-2 text-xs leading-relaxed">{row.reason}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
           <p className="text-muted-foreground mt-4 text-xs leading-relaxed">
             Hiring recommendations are advisory and never activate, onboard or
             change cooks. Request-specific cook assignment must still use the SQL

@@ -1065,6 +1065,15 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      override_cook_leave: {
+        Args: {
+          p_leave_id: string;
+          p_actor: string;
+          p_reason: string;
+          p_capacity_snapshot: Json;
+        };
+        Returns: Json;
+      };
       admin_command_center_metrics: {
         Args: { p_today: string | null };
         Returns: Json;
@@ -1154,6 +1163,46 @@ export type Database = {
           surplus_cooks: number;
           recommendation: string;
           limitation: string;
+        }[];
+      };
+      admin_peak_concurrent_forecast: {
+        Args: {
+          p_start_date: string;
+          p_days: number;
+          p_area_id: string | null;
+        };
+        Returns: {
+          horizon_days: number;
+          service_date: string;
+          area_id: string;
+          area_name: string;
+          peak_concurrent_demand: number;
+          confirmed_occurrences: number;
+          available_cooks: number;
+          eligible_cooks: number;
+          required_cooks: number;
+          reserve_required: number;
+          surplus_cooks: number;
+          confidence: "HIGH" | "MEDIUM" | "LOW" | "INSUFFICIENT";
+          limitation: string;
+        }[];
+      };
+      admin_hiring_classification: {
+        Args: {
+          p_start_date: string;
+          p_days: number;
+          p_area_id: string | null;
+        };
+        Returns: {
+          horizon_days: number;
+          area_id: string;
+          area_name: string;
+          classification: "NO_SHORTAGE" | "TEMPORARY_SHORTAGE" | "RECURRING_SHORTAGE" | "SUSTAINED_SHORTAGE" | "LONG_TERM_HIRING_REQUIRED" | "INSUFFICIENT_FORECAST_DATA";
+          shortage_dates: number;
+          peak_required_cooks: number;
+          peak_available_cooks: number;
+          confidence: "HIGH" | "MEDIUM" | "LOW" | "INSUFFICIENT";
+          reason: string;
         }[];
       };
       admin_workforce_bookability: {

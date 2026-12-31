@@ -14,6 +14,8 @@ import {
 } from "@/lib/workforce-planning";
 import {
   capacityForecastSchema,
+  peakConcurrentForecastSchema,
+  hiringClassificationSchema,
   workforceCapacitySchema,
 } from "@/lib/validation/workforce-availability";
 import { getIndiaDateKey } from "@/lib/cook-schedule";
@@ -57,6 +59,7 @@ export async function loadWorkforceData(
     capacityRows,
     availabilityOverrides,
     requests,
+    attendance,
   ] = await Promise.all([
     loadPages<WorkforceCook & { primary_service_area_id: string | null }>(
       (from, to) =>
@@ -180,6 +183,22 @@ export async function loadWorkforceData(
           .range(from, to),
       "bookability requests",
     ),
+    loadPages<
+      Pick<
+        Database["public"]["Tables"]["booking_visits"]["Row"],
+        "occurrence_id" | "arrived_at" | "completed_at"
+      >
+    >(
+      (from, to) =>
+        admin
+          .from("booking_visits")
+          .select("occurrence_id, arrived_at, completed_at")
+          .eq("service_date", date)
+          .not("occurrence_id", "is", null)
+          .order("id")
+          .range(from, to),
+      "attendance",
+    ),
   ]);
   const legacyParentIds = new Set<string>();
   for (let offset = 0; offset < bookings.length; offset += PAGE_SIZE) {
@@ -219,6 +238,7 @@ export async function loadWorkforceData(
     ),
     availabilityOverrides,
     requests,
+    attendance,
   };
 }
 
@@ -302,6 +322,52 @@ export async function loadCapacityForecast(
     const parsed = capacityForecastSchema.safeParse(row);
     if (!parsed.success)
       throw new Error("The capacity forecast contains invalid data.");
+    return parsed.data;
+  });
+}
+
+export async function loadPeakConcurrentForecast(
+  admin: SupabaseClient<Database>,
+  date: string,
+  days: 7 | 15 | 30,
+  areaId: string | null,
+) {
+  const { data, error } = await admin.rpc("admin_peak_concurrent_forecast", {
+    p_start_date: date,
+    p_days: days,
+    p_area_id: areaId,
+  });
+  if (error)
+    throw new Error(`Unable to load the ${days}-day peak forecast.`, {
+      cause: error,
+    });
+  return (data ?? []).map((row) => {
+    const parsed = peakConcurrentForecastSchema.safeParse(row);
+    if (!parsed.success)
+      throw new Error("The peak concurrent forecast contains invalid data.");
+    return parsed.data;
+  });
+}
+
+export async function loadHiringClassification(
+  admin: SupabaseClient<Database>,
+  date: string,
+  days: 7 | 15 | 30,
+  areaId: string | null,
+) {
+  const { data, error } = await admin.rpc("admin_hiring_classification", {
+    p_start_date: date,
+    p_days: days,
+    p_area_id: areaId,
+  });
+  if (error)
+    throw new Error(`Unable to load the ${days}-day hiring classification.`, {
+      cause: error,
+    });
+  return (data ?? []).map((row) => {
+    const parsed = hiringClassificationSchema.safeParse(row);
+    if (!parsed.success)
+      throw new Error("The hiring classification contains invalid data.");
     return parsed.data;
   });
 }

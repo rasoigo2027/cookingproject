@@ -17,6 +17,7 @@ import {
   cancelAdminLeave,
   cancelCookLeave,
   previewCookLeave,
+  overrideCookLeave,
   reviewCookLeave,
   submitCookLeave,
 } from "@/app/actions/cook-leave";
@@ -158,5 +159,31 @@ describe("cook leave actions", () => {
       p_admin_actor: "admin",
     });
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin/workforce");
+  });
+  it("requires a reason and records an audited capacity override", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      error: null,
+      data: { saved: true, preview: { conflicts: [], impact: [], entitlement: [] } },
+    });
+    mocks.requireAdminSession.mockResolvedValue({
+      admin: { rpc },
+      userId: "admin",
+    });
+    const missing = new FormData();
+    missing.set("id", "ed300000-0000-4000-8000-000000000002");
+    missing.set("overrideReason", "short");
+    expect(await overrideCookLeave({}, missing)).toMatchObject({ status: "error" });
+    expect(rpc).not.toHaveBeenCalled();
+
+    missing.set("overrideReason", "Documented shortage approved by operations");
+    expect(await overrideCookLeave({}, missing)).toMatchObject({ status: "success" });
+    expect(rpc).toHaveBeenCalledWith("override_cook_leave", {
+      p_leave_id: "ed300000-0000-4000-8000-000000000002",
+      p_actor: "admin",
+      p_reason: "Documented shortage approved by operations",
+      p_capacity_snapshot: expect.objectContaining({
+        source: "admin_leave_preview",
+      }),
+    });
   });
 });

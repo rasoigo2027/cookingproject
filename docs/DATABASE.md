@@ -580,6 +580,23 @@ The committed source is `docs/rasoigo-food-catalogue-pune.json`. Regenerate the 
 A subsequent migration creates a private `profile-photos` Storage bucket. Authenticated Storage policies require the first object path segment to match `auth.uid()`, so a user's files must be stored under `<user-id>/<filename>`.
 
 Migrations are the source of truth. Add changes as new timestamped SQL files rather than editing an already-applied migration. Review grants, RLS policies, defaults, and destructive operations before applying schema changes to any hosted database.
+### Phase targeted gap closure
+
+Migration `20270105000100_rise_targeted_gap_closure.sql` adds three service-role
+read/write RPC boundaries. `override_cook_leave` reuses `preview_cook_leave`,
+requires a documented admin reason and capacity snapshot, locks the cook and
+leave group, rejects every confirmed booking/assignment conflict, permits
+only a genuine capacity shortage override, and writes immutable leave audit
+records. It does not cancel or reassign bookings.
+
+`admin_peak_concurrent_forecast` sweeps exact occurrence/legacy visit intervals
+returned by `workforce_day_visits` to calculate peak concurrent demand for
+7/15/30-day horizons. It does not derive demand from total bookings or meal
+window counts. The reserve remains `ceil(peak × 1.20)`.
+
+`admin_hiring_classification` classifies locality/hour evidence as no shortage,
+temporary, recurring, sustained, long-term or insufficient forecast data.
+Insufficient confidence never invents a hiring recommendation.
 Cook earnings use a per-database cutover stored in `cook_earnings_policy`. Visits scheduled to start from that point are included in estimated earnings only when both the start and finish are recorded. Earlier schedule-based estimates remain separate; like the previous calculation, they use current booking schedules and prices rather than immutable payout records. The cutover does not change `cook_payouts`.
 
 Assigned active cooks can record arrival in `booking_visits.arrived_at` for a confirmed, scheduled visit on its India-local date before the visit ends. Arrival is idempotent and does not change booking status or replace start and finish verification.

@@ -160,3 +160,44 @@ export const capacityForecastSchema = z.object({
   limitation: z.string(),
 });
 export type CapacityForecast = z.infer<typeof capacityForecastSchema>;
+
+export const peakConcurrentForecastSchema = z.object({
+  horizon_days: z.union([z.literal(7), z.literal(15), z.literal(30)]),
+  service_date: z.iso.date(),
+  area_id: z.string(),
+  area_name: z.string(),
+  peak_concurrent_demand: z.number().int().nonnegative(),
+  confirmed_occurrences: z.number().int().nonnegative(),
+  available_cooks: z.number().int().nonnegative(),
+  eligible_cooks: z.number().int().nonnegative(),
+  required_cooks: z.number().int().nonnegative(),
+  reserve_required: z.number().int().nonnegative(),
+  surplus_cooks: z.number().int(),
+  confidence: z.enum(["HIGH", "MEDIUM", "LOW", "INSUFFICIENT"]),
+  limitation: z.string(),
+});
+export type PeakConcurrentForecast = z.infer<
+  typeof peakConcurrentForecastSchema
+>;
+
+export const hiringClassificationSchema = z.object({
+  horizon_days: z.union([z.literal(7), z.literal(15), z.literal(30)]),
+  area_id: z.string(),
+  area_name: z.string(),
+  classification: z.enum([
+    "NO_SHORTAGE",
+    "TEMPORARY_SHORTAGE",
+    "RECURRING_SHORTAGE",
+    "SUSTAINED_SHORTAGE",
+    "LONG_TERM_HIRING_REQUIRED",
+    "INSUFFICIENT_FORECAST_DATA",
+  ]),
+  shortage_dates: z.number().int().nonnegative(),
+  peak_required_cooks: z.number().int().nonnegative(),
+  peak_available_cooks: z.number().int().nonnegative(),
+  confidence: z.enum(["HIGH", "MEDIUM", "LOW", "INSUFFICIENT"]),
+  reason: z.string(),
+});
+export type HiringClassification = z.infer<
+  typeof hiringClassificationSchema
+>;

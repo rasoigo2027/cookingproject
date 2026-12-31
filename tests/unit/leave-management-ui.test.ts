@@ -8,6 +8,7 @@ vi.mock("@/app/actions/cook-leave", () => ({
   submitCookLeave: vi.fn(),
   reviewCookLeave: vi.fn(),
   previewCookLeave: vi.fn(),
+  overrideCookLeave: vi.fn(),
   cancelCookLeave: vi.fn(),
   cancelAdminLeave: vi.fn(),
 }));

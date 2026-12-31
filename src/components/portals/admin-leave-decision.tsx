@@ -1,7 +1,11 @@
 "use client";
 
 import { useActionState } from "react";
-import { previewCookLeave, reviewCookLeave } from "@/app/actions/cook-leave";
+import {
+  overrideCookLeave,
+  previewCookLeave,
+  reviewCookLeave,
+} from "@/app/actions/cook-leave";
 import { AvailabilityConflicts } from "@/components/portals/availability-conflicts";
 
 export function AdminLeaveDecision({ id }: { id: string }) {
@@ -11,6 +15,12 @@ export function AdminLeaveDecision({ id }: { id: string }) {
     {},
   );
   const preview = state.preview ?? previewState.preview;
+  const [overrideState, overrideAction, overriding] = useActionState(
+    overrideCookLeave,
+    {},
+  );
+  const hasCapacityShortage =
+    preview?.impact.some((row) => row.shortage_after > 0) ?? false;
   return (
     <form action={action} className="mt-4 space-y-3">
       <input type="hidden" name="id" value={id} />
@@ -31,6 +41,11 @@ export function AdminLeaveDecision({ id }: { id: string }) {
       {previewState.message && (
         <p role={previewState.status === "error" ? "alert" : "status"}>
           {previewState.message}
+        </p>
+      )}
+      {overrideState.message && (
+        <p role={overrideState.status === "error" ? "alert" : "status"}>
+          {overrideState.message}
         </p>
       )}
       {preview && (
@@ -114,6 +129,34 @@ export function AdminLeaveDecision({ id }: { id: string }) {
         >
           {pending ? "Saving…" : "Approve"}
         </button>
+        {hasCapacityShortage && preview && preview.conflicts.length === 0 && (
+          <div className="mt-3 w-full border-t pt-3">
+            <label
+              htmlFor={`override-reason-${id}`}
+              className="block text-sm font-bold"
+            >
+              Capacity override reason
+            </label>
+            <textarea
+              id={`override-reason-${id}`}
+              name="overrideReason"
+              minLength={10}
+              maxLength={500}
+              required
+              className="rg-field mt-2"
+            />
+            <button
+              type="submit"
+              formAction={overrideAction}
+              disabled={overriding}
+              className="rg-action rg-action--accent mt-3"
+            >
+              {overriding
+                ? "Recording override…"
+                : "Override capacity shortage"}
+            </button>
+          </div>
+        )}
         <button
           name="decision"
           value="rejected"
