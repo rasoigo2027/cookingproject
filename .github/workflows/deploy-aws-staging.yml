@@ -25,26 +25,30 @@ jobs:
       contents: read
       id-token: write
     env:
-      AWS_REGION: ${{ vars.AWS_REGION }}
-      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
-      ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
-      ECS_SERVICE: ${{ vars.ECS_SERVICE }}
-      ECS_CONTAINER_NAME: ${{ vars.ECS_CONTAINER_NAME }}
-      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY || 'rasoigo-staging' }}
+      ECS_CLUSTER: ${{ vars.ECS_CLUSTER || 'rasoigo-staging' }}
+      ECS_SERVICE: ${{ vars.ECS_SERVICE || 'rasoigo-staging' }}
+      ECS_CONTAINER_NAME: ${{ vars.ECS_CONTAINER_NAME || 'rasoigo' }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL || 'https://d2eq98f988anmp.cloudfront.net' }}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN || 'arn:aws:iam::868737223037:role/rasoigo-github-staging' }}
+      RASOIGO_ENVIRONMENT: staging
     steps:
       - uses: actions/checkout@v4
       - name: Check staging configuration
         run: |
-          test -n "$AWS_REGION" || { echo "::error::Missing AWS_REGION"; exit 1; }
-          test -n "$AWS_ROLE_ARN" || { echo "::error::Missing AWS_ROLE_ARN"; exit 1; }
-          test -n "$ECR_REPOSITORY" || { echo "::error::Missing ECR_REPOSITORY"; exit 1; }
-          test -n "$ECS_CLUSTER" || { echo "::error::Missing ECS_CLUSTER"; exit 1; }
-          test -n "$ECS_SERVICE" || { echo "::error::Missing ECS_SERVICE"; exit 1; }
-          test -n "$ECS_CONTAINER_NAME" || { echo "::error::Missing ECS_CONTAINER_NAME"; exit 1; }
-          test -n "$NEXT_PUBLIC_SUPABASE_URL" || { echo "::error::Missing NEXT_PUBLIC_SUPABASE_URL"; exit 1; }
-          test -n "$NEXT_PUBLIC_SUPABASE_ANON_KEY" || { echo "::error::Missing NEXT_PUBLIC_SUPABASE_ANON_KEY"; exit 1; }
+          missing=""
+          for name in AWS_REGION AWS_ROLE_ARN ECR_REPOSITORY ECS_CLUSTER ECS_SERVICE ECS_CONTAINER_NAME NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY; do
+            eval "value=\${$name:-}"
+            if [ -z "$value" ]; then
+              missing="${missing}${missing:+, }$name"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing staging configuration: $missing"
+            exit 1
+          fi
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -101,6 +105,7 @@ jobs:
           environment-variables: |
             NEXT_PUBLIC_SUPABASE_URL=${{ env.NEXT_PUBLIC_SUPABASE_URL }}
             NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ env.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+            RASOIGO_ENVIRONMENT=staging
       - name: Deploy to ECS
         id: deploy
         uses: aws-actions/amazon-ecs-deploy-task-definition@v2

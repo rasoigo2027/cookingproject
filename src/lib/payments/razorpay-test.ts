@@ -7,6 +7,7 @@ export function createRazorpayTestClient() {
   const keyId = process.env.RAZORPAY_KEY_ID;
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
   if (
+    process.env.RASOIGO_ENVIRONMENT !== "staging" ||
     !keyId ||
     !/^rzp_test_[A-Za-z0-9]+$/.test(keyId) ||
     !keySecret ||

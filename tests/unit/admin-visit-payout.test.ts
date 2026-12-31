@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const rpc = vi.hoisted(() => vi.fn());
 const requireAdminSession = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/supabase/admin-session", () => ({ requireAdminSession }));
+const isFinancialApproverEmail = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/supabase/admin-session", () => ({
+  requireAdminSession,
+  isFinancialApproverEmail,
+}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 import {
   recordCookPayout,
@@ -29,7 +33,9 @@ describe("visit-linked payouts", () => {
     requireAdminSession.mockReset().mockResolvedValue({
       admin: { rpc },
       userId: "admin",
+      verifiedEmail: "approver@example.test",
     });
+    isFinancialApproverEmail.mockReset().mockReturnValue(true);
   });
 
   it("records the selected visits through the protected atomic function", async () => {

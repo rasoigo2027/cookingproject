@@ -2,7 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireAdminSession } from "@/lib/supabase/admin-session";
+import {
+  isFinancialApproverEmail,
+  requireAdminSession,
+} from "@/lib/supabase/admin-session";
 
 export type PayoutSettingsState = {
   status?: "success" | "error";
@@ -41,7 +44,13 @@ export async function reconcileHistoricalVisit(
   _previousState: PayoutSettingsState,
   formData: FormData,
 ): Promise<PayoutSettingsState> {
-  const { admin, userId } = await requireAdminSession();
+  const { admin, userId, verifiedEmail } = await requireAdminSession();
+  if (!isFinancialApproverEmail(verifiedEmail)) {
+    return {
+      status: "error",
+      message: "Only an authorized financial approver can reconcile payouts.",
+    };
+  }
   const parsed = reconciliationSchema.safeParse({
     visitId: formData.get("visitId"),
     decision: formData.get("decision"),
@@ -84,7 +93,13 @@ export async function updateCookPayoutPercentage(
     };
   }
 
-  const { admin, userId } = await requireAdminSession();
+  const { admin, userId, verifiedEmail } = await requireAdminSession();
+  if (!isFinancialApproverEmail(verifiedEmail)) {
+    return {
+      status: "error",
+      message: "Only an authorized financial approver can change the payout percentage.",
+    };
+  }
   const { data, error } = await admin.rpc("update_cook_payout_percentage", {
     p_percentage: parsed.data,
     p_updated_by: userId,

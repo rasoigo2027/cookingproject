@@ -27,6 +27,10 @@ const environmentSchema = z.object({
     (value) => (value === "" ? undefined : value),
     z.enum(["true", "false"]).optional(),
   ),
+  RASOIGO_ENVIRONMENT: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.enum(["development", "staging", "production", "test"]).optional(),
+  ),
 });
 
 export function validateEnvironment(
