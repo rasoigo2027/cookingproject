@@ -31,7 +31,7 @@ jobs:
       ECS_SERVICE: ${{ vars.ECS_SERVICE || 'rasoigo-staging' }}
       ECS_CONTAINER_NAME: ${{ vars.ECS_CONTAINER_NAME || 'rasoigo' }}
       NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL || 'https://d2eq98f988anmp.cloudfront.net' }}
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzk4MDk3Mzk4LCJleHAiOjE5NTU3NzczOTh9.uolEfWS9o7A-XbU1EGBpKyfxZOhO4cfuYwgwj6QBcE0' }}
       AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN || 'arn:aws:iam::868737223037:role/rasoigo-github-staging' }}
       RASOIGO_ENVIRONMENT: staging
     steps:
