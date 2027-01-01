@@ -168,7 +168,7 @@ out-of-order migrations.
    Restrict the role's trust to audience `sts.amazonaws.com` and the exact
    repository's `staging` GitHub environment subject, matching its actual OIDC
    subject format. In GitHub, create the `staging`    environment, restrict it to
-   the `release/2.0.0` branch, and configure required reviewers if available. Grant the
+   the approved staging release branches, and configure required reviewers if available. Grant the
    role only ECR push, ECS describe/register/deploy and `iam:PassRole`
    permissions needed for this repository and the specific task roles.
    `ecr:GetAuthorizationToken`, `ecs:RegisterTaskDefinition` and
@@ -190,12 +190,17 @@ out-of-order migrations.
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Staging Supabase public anon key, not the service-role key |
 
 6. After configuring the infrastructure and GitHub environment, push reviewed
-   changes to `release/2.0.0`. **Deploy AWS staging** runs CI, builds an x86-64 image,
+   changes to `release/2.0.0` or `release/3.0.0`. **Deploy AWS staging** runs CI, builds an x86-64 image,
    smoke-tests its health endpoint and home page, pushes a uniquely tagged image,
    deploys the current service task definition with the new image and checks the
    resulting service. If ECS rolls back, the final task-definition check fails.
    Independently verify the public staging URL, authenticated flows, logs and
    load-balancer health before treating the deployment as successful.
+
+   `release/3.0.1` does not deploy on push. Before using its manual
+   `deploy_release_3_0_1` input, restrict the `staging` environment to the
+   approved release branches, verify OIDC authentication, and complete the
+   database and payment-safety prerequisites.
 
 `NEXT_PUBLIC_*` values are embedded into the browser bundle at build time and
 also set in the ECS container for server-side requests. Use staging values only:
