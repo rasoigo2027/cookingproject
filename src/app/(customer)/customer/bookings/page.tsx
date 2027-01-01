@@ -125,7 +125,7 @@ export default async function CustomerBookingsPage({
   );
   const occurrenceIds = occurrenceVisits.map((visit) => visit.occurrence_id);
   const offersResult =
-    occurrenceIds.length > 0
+    occurrenceIds.length > 0 && typeof supabase.from === "function"
       ? await supabase
           .from("booking_assignment_offers")
           .select("id, booking_id, occurrence_id, offered_cook_id, reason, status, expires_at")

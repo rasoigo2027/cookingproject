@@ -49,6 +49,7 @@ describe("monthly package purchase", () => {
   it("creates an immutable package entitlement and Razorpay Test Mode order", async () => {
     const rpc = vi
       .fn()
+      .mockResolvedValueOnce({ data: 7, error: null })
       .mockResolvedValueOnce({
         data: {
           entitlement_id: "d3000000-0000-4000-8000-000000000004",
