@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useState, useTransition } from "react";
 import { previewMonthlyPackage } from "@/app/actions/customer-bookings";
 import { MonthlyPackagePurchase } from "@/components/portals/monthly-package-purchase";
 
@@ -51,8 +51,7 @@ export function MonthlyPackageEstimator({
   const firstTime = startTime ?? "09:00";
   const firstDuration = duration ?? 60;
 
-  function preview(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function preview() {
     setResult(null);
     startTransition(async () => {
       setResult(
@@ -82,7 +81,7 @@ export function MonthlyPackageEstimator({
       <p className="text-muted-foreground text-sm leading-relaxed">
         Choose once daily or twice daily. RasoiGo generates the service schedule automatically.
       </p>
-      <form onSubmit={preview} className="mt-4 space-y-4">
+      <div className="mt-4 space-y-4">
         <fieldset
           disabled={isPending}
           className="grid gap-3 disabled:opacity-70 sm:grid-cols-2"
@@ -156,13 +155,14 @@ export function MonthlyPackageEstimator({
           )}
         </fieldset>
         <button
-          type="submit"
+          type="button"
+          onClick={preview}
           disabled={isPending || !packageStartDate}
           className="rg-action rg-action--primary disabled:opacity-70"
         >
           {isPending ? "Calculating…" : "Preview estimate"}
         </button>
-      </form>
+      </div>
       {result?.error && (
         <p role="alert" className="text-warning-foreground mt-4 text-sm">
           {result.error}
