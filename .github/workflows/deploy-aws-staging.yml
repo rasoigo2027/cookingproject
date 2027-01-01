@@ -3,8 +3,7 @@ name: Deploy AWS staging
 on:
   push:
     branches:
-      - release/2.0.0
-      - release/3.0.0
+      - release/3.0.1
   workflow_dispatch:
     inputs:
       deploy_release_3_0_1:
@@ -25,11 +24,9 @@ jobs:
 
   deploy:
     if: >-
-      github.ref == 'refs/heads/release/2.0.0' ||
-      github.ref == 'refs/heads/release/3.0.0' ||
-      (github.ref == 'refs/heads/release/3.0.1' &&
+      github.ref == 'refs/heads/release/3.0.1' &&
       github.event_name == 'workflow_dispatch' &&
-      inputs.deploy_release_3_0_1 == true)
+      inputs.deploy_release_3_0_1 == true
     needs: validate
     runs-on: ubuntu-latest
     environment: staging
@@ -52,8 +49,7 @@ jobs:
         run: |
           missing=""
           for name in AWS_REGION AWS_ROLE_ARN ECR_REPOSITORY ECS_CLUSTER ECS_SERVICE ECS_CONTAINER_NAME NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY; do
-            eval "value=\${$name:-}"
-            if [ -z "$value" ]; then
+            if [ -z "$(printenv "$name")" ]; then
               missing="${missing}${missing:+, }$name"
             fi
           done
