@@ -144,7 +144,7 @@ as $$
       and not exists (
         select 1
         from finite_dates
-        where finite.day=calendar.day
+        where finite_dates.day=calendar.day
       )
   )
   select p_service_date
