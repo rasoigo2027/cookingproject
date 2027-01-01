@@ -36,6 +36,7 @@ import {
   customerBookingRequestSchema,
   getBookingDurationMinutes,
   getBookingEndTime,
+  getEndTimeForDuration,
   getFirstRecurringVisitDate,
   getTodayInIndia,
   weeklyScheduleOptions,
@@ -176,6 +177,32 @@ export function CustomerBookingForm({
     invalidateSearch();
   }
 
+  function validateTwiceDailyTimes(request: CustomerBookingRequest) {
+    if (
+      request.frequency !== "weekly" ||
+      weeklyVisitFrequency !== "twice"
+    ) {
+      return null;
+    }
+    const duration =
+      serviceDurationMinutes ?? getBookingDurationMinutes(request.partySize) ?? 60;
+    const firstEnd = getEndTimeForDuration(request.startTime, duration);
+    if (!firstEnd) {
+      return "Choose a first visit time that ends before midnight.";
+    }
+    const secondEnd = getEndTimeForDuration(secondStartTime, duration);
+    if (!secondEnd) {
+      return "Choose a second visit time that ends before midnight.";
+    }
+    if (secondStartTime <= request.startTime) {
+      return "Choose the second visit after the first visit.";
+    }
+    if (secondStartTime < firstEnd) {
+      return "The two weekly visits overlap. Choose separate visit times.";
+    }
+    return null;
+  }
+
   function bookingRequest(
     requestedPartySize: number,
   ): CustomerBookingRequest | null {
@@ -207,6 +234,11 @@ export function CustomerBookingForm({
     setNotice(null);
     const request = bookingRequest(1);
     if (!request) return;
+    const twiceDailyError = validateTwiceDailyTimes(request);
+    if (twiceDailyError) {
+      setNotice(twiceDailyError);
+      return;
+    }
 
     startTransition(async () => {
       const firstResult = await searchAvailableCooks(
@@ -274,6 +306,11 @@ export function CustomerBookingForm({
 
     const request = bookingRequest(partySize);
     if (!request) return;
+    const twiceDailyError = validateTwiceDailyTimes(request);
+    if (twiceDailyError) {
+      setNotice(twiceDailyError);
+      return;
+    }
 
     startTransition(async () => {
       const firstResult = await searchAvailableCooks(
@@ -320,6 +357,11 @@ export function CustomerBookingForm({
     }
     const request = bookingRequest(partySize);
     if (!request) return;
+    const twiceDailyError = validateTwiceDailyTimes(request);
+    if (twiceDailyError) {
+      setNotice(twiceDailyError);
+      return;
+    }
 
     startTransition(async () => {
       const result = await createCustomerBooking(
@@ -594,39 +636,12 @@ export function CustomerBookingForm({
                   ))}
                 </div>
               </fieldset>
-              <label
-                htmlFor="booking-weekly-schedule"
-                className="text-sm font-bold"
-              >
-                Weekly schedule
-              </label>
-              <select
-                id="booking-weekly-schedule"
-                value={weeklySchedule ?? ""}
-                onChange={(event) => {
-                  invalidateScheduleSearch();
-                  setWeeklySchedule(
-                    event.target.value === "sixdays" ||
-                      event.target.value === "weekdays" ||
-                      event.target.value === "weekends"
-                      ? event.target.value
-                      : null,
-                  );
-                }}
-                required
-                className="rg-field mt-2"
-              >
-                {weeklyScheduleOptions
-                  .filter(({ value }) => value !== "weekends")
-                  .map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-              </select>
-              <p className="text-muted-foreground mt-2 text-sm">
-                Choose one fixed schedule for every week.
-              </p>
+              <div className="border-border bg-muted mt-4 rounded-xl border p-4 text-sm">
+                <p className="font-semibold">Monday–Saturday · 6 service days</p>
+                <p className="text-muted-foreground mt-1">
+                  RasoiGo sets Sunday as the weekly off.
+                </p>
+              </div>
             </div>
           )}
 
@@ -1126,6 +1141,11 @@ export function CustomerBookingForm({
             weeklySchedule={weeklySchedule}
             firstRecurringVisitDate={firstRecurringVisitDate}
             startTime={startTime}
+            secondStartTime={
+              frequency === "weekly" && weeklyVisitFrequency === "twice"
+                ? secondStartTime
+                : null
+            }
             endTime={selectedEndTime}
             partySize={partySize}
             durationMinutes={selectedDuration}

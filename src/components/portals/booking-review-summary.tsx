@@ -34,6 +34,7 @@ export function BookingReviewSummary({
   weeklySchedule,
   firstRecurringVisitDate,
   startTime,
+  secondStartTime,
   endTime,
   partySize,
   durationMinutes,
@@ -53,6 +54,7 @@ export function BookingReviewSummary({
   weeklySchedule: "sixdays" | "weekdays" | "weekends" | null;
   firstRecurringVisitDate: string | null;
   startTime: string;
+  secondStartTime?: string | null;
   endTime: string;
   partySize: number;
   durationMinutes: number;
@@ -97,7 +99,9 @@ export function BookingReviewSummary({
           </p>
           <p className="mt-2 font-semibold">{timing}</p>
           <p className="text-muted-foreground mt-1 text-sm">
-            {startTime}–{endTime} IST
+            {secondStartTime
+              ? `${startTime}–${endTime} IST and ${secondStartTime} IST`
+              : `${startTime}–${endTime} IST`}
           </p>
           {frequency === "monthly" && (
             <p className="text-muted-foreground mt-2 text-sm">

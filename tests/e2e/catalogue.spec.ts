@@ -150,26 +150,19 @@ test("customers can add more menu items from booking without losing selections o
   });
 
   await page.getByRole("radio", { name: "Weekly Visit" }).check();
-  const weeklySchedule = page.getByLabel("Weekly schedule");
-  await expect(weeklySchedule.locator("option")).toHaveCount(2);
-  expect(await weeklySchedule.locator("option").allTextContents()).toEqual([
-    "Weekdays (Monday – Friday)",
-    "Weekends (Saturday – Sunday)",
-  ]);
-  await weeklySchedule.selectOption("weekdays");
+  await expect(page.getByText("Monday–Saturday · 6 service days")).toBeVisible();
+  await expect(page.getByText("RasoiGo sets Sunday as the weekly off.")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Once daily" })).toBeChecked();
   await page.getByLabel("Start weekly visits from").fill(tomorrow);
 
   await page.getByRole("radio", { name: "Monthly Visit" }).check();
-  await expect(weeklySchedule).toHaveCount(0);
   await expect(page.getByLabel("Start monthly visits from")).toHaveValue(
     tomorrow,
   );
   await page.getByRole("radio", { name: "Weekly Visit" }).check();
-  await expect(weeklySchedule).toHaveValue("weekdays");
-  await weeklySchedule.selectOption("weekends");
+  await expect(page.getByText("Monday–Saturday · 6 service days")).toBeVisible();
 
   await page.getByRole("radio", { name: "One-time Visit" }).check();
-  await expect(weeklySchedule).toHaveCount(0);
   await expect(page.getByLabel("Date")).toHaveValue("");
   await page.getByLabel("Date").fill(tomorrow);
   await page.getByLabel("Start time").fill("10:00");

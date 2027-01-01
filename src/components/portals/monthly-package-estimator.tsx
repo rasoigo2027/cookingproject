@@ -88,38 +88,50 @@ export function MonthlyPackageEstimator({
   }
 
   return (
-    <details className="border-border bg-background rounded-2xl border p-5">
-      <summary className="focus-visible:outline-primary cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">
-        Monthly packages
-      </summary>
+    <section className="border-border bg-background rounded-2xl border p-5">
+      <h3 className="font-semibold">Monthly package type</h3>
       <p className="text-muted-foreground mt-3 text-sm leading-relaxed">
-        Preview package terms and potential visit times. Purchase requires a
-        selected cook and address. Verified payments activate a package; the
-        existing scheduling authority creates and manages visits.
+        Choose your monthly visit frequency. The price, visits and terms are
+        loaded from the current package configuration.
       </p>
       <form onSubmit={preview} className="mt-4 space-y-4">
         <fieldset
           disabled={isPending}
-          className="grid gap-4 disabled:opacity-70 sm:grid-cols-2"
+          className="grid gap-3 disabled:opacity-70 sm:grid-cols-2"
         >
-          <label className="text-sm font-bold">
-            Package
-            <select
-              className="rg-field mt-2"
-              value={frequency}
-              onChange={(event) => {
-                setFrequency(
-                  event.target.value === "monthly_twice"
-                    ? "monthly_twice"
-                    : "monthly_once",
-                );
-                clearResult();
-              }}
+          {[
+            ["monthly_once", "Once daily", "26 visits"],
+            ["monthly_twice", "Twice daily", "52 visits"],
+          ].map(([value, label, visits]) => (
+            <label
+              key={value}
+              className={`border-border flex cursor-pointer items-start gap-3 rounded-xl border p-4 ${
+                frequency === value ? "border-primary bg-muted" : ""
+              }`}
             >
-              <option value="monthly_once">Once daily</option>
-              <option value="monthly_twice">Twice daily</option>
-            </select>
-          </label>
+              <input
+                type="radio"
+                name="monthlyPackageFrequency"
+                value={value}
+                checked={frequency === value}
+                onChange={() => {
+                  setFrequency(
+                    value === "monthly_twice"
+                      ? "monthly_twice"
+                      : "monthly_once",
+                  );
+                  clearResult();
+                }}
+                className="accent-primary mt-1"
+              />
+              <span>
+                <span className="block font-semibold">{label}</span>
+                <span className="text-muted-foreground mt-1 block text-sm">
+                  {visits} per monthly billing cycle
+                </span>
+              </span>
+            </label>
+          ))}
           {frequency === "monthly_twice" && (
             <>
               <label className="text-sm font-bold">
@@ -275,6 +287,6 @@ export function MonthlyPackageEstimator({
           </p>
         </div>
       )}
-    </details>
+    </section>
   );
 }
