@@ -150,8 +150,8 @@ test("customers can add more menu items from booking without losing selections o
   });
 
   await page.getByRole("radio", { name: "Weekly Visit" }).check();
-  await expect(page.getByText("Monday–Saturday · 6 service days")).toBeVisible();
-  await expect(page.getByText("RasoiGo sets Sunday as the weekly off.")).toBeVisible();
+  await expect(page.getByText("Six service days per week")).toBeVisible();
+  await expect(page.getByText("RasoiGo automatically allocates weekly offs")).toBeVisible();
   await expect(page.getByRole("radio", { name: "Once daily" })).toBeChecked();
   await page.getByLabel("Start weekly visits from").fill(tomorrow);
 
@@ -160,7 +160,6 @@ test("customers can add more menu items from booking without losing selections o
     tomorrow,
   );
   await page.getByRole("radio", { name: "Weekly Visit" }).check();
-  await expect(page.getByText("Monday–Saturday · 6 service days")).toBeVisible();
 
   await page.getByRole("radio", { name: "One-time Visit" }).check();
   await expect(page.getByLabel("Date")).toHaveValue("");

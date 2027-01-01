@@ -30,6 +30,7 @@ import {
 import { OccurrenceExecutionControls } from "@/components/portals/occurrence-execution-controls";
 import { BookingPaymentRemark } from "@/components/portals/booking-payment-remark";
 import { listBookingPaymentSummaries } from "@/lib/database/booking-payments";
+import { CustomerAlternateCookOffers } from "@/components/portals/customer-alternate-cook-offers";
 
 const weekdayNames = [
   "",
@@ -121,6 +122,44 @@ export default async function CustomerBookingsPage({
   const ownBookingIds = new Set(allBookings.map((booking) => booking.id));
   const occurrenceVisits = (occurrenceVisitsResult.data ?? []).filter((visit) =>
     ownBookingIds.has(visit.booking_id),
+  );
+  const occurrenceIds = occurrenceVisits.map((visit) => visit.occurrence_id);
+  const offersResult =
+    occurrenceIds.length > 0
+      ? await supabase
+          .from("booking_assignment_offers")
+          .select("id, booking_id, occurrence_id, offered_cook_id, reason, status, expires_at")
+          .in("occurrence_id", occurrenceIds)
+          .eq("status", "offered")
+          .gt("expires_at", new Date().toISOString())
+      : { data: [], error: null };
+  if (offersResult.error) {
+    throw new Error("Unable to load alternate-cook offers.", {
+      cause: offersResult.error,
+    });
+  }
+  const alternateCookIds = [
+    ...new Set(
+      (offersResult.data ?? []).map((offer) => offer.offered_cook_id),
+    ),
+  ];
+  const alternateCooksResult =
+    alternateCookIds.length > 0
+      ? await supabase
+          .from("cook_profiles")
+          .select("id, display_name")
+          .in("id", alternateCookIds)
+      : { data: [], error: null };
+  if (alternateCooksResult.error) {
+    throw new Error("Unable to load alternate-cook names.", {
+      cause: alternateCooksResult.error,
+    });
+  }
+  const alternateCookNames = new Map(
+    (alternateCooksResult.data ?? []).map((cook) => [
+      cook.id,
+      cook.display_name,
+    ]),
   );
   const occurrenceBookingIds = new Set(
     [...occurrenceVisits, ...reservationDatesResult.data].map(
@@ -466,6 +505,22 @@ export default async function CustomerBookingsPage({
                 <p className="mt-2 text-sm">
                   Cook: {visit.cook_name ?? "Not assigned"}
                 </p>
+                <CustomerAlternateCookOffers
+                  bookingId={visit.booking_id}
+                  occurrenceId={visit.occurrence_id}
+                  offers={(offersResult.data ?? [])
+                    .filter(
+                      (offer) => offer.occurrence_id === visit.occurrence_id,
+                    )
+                    .map((offer) => ({
+                      id: offer.id,
+                      offered_cook_id: offer.offered_cook_id,
+                      reason: offer.reason,
+                      cook_name:
+                        alternateCookNames.get(offer.offered_cook_id) ??
+                        "Eligible alternate cook",
+                    }))}
+                />
                 <BookingPaymentRemark payment={payments[visit.booking_id]} />
                 {visit.arrived_at && (
                   <p className="text-muted-foreground mt-1 text-sm">

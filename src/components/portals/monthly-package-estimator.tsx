@@ -37,7 +37,6 @@ export function MonthlyPackageEstimator({
   const [frequency, setFrequency] = useState<"monthly_once" | "monthly_twice">(
     "monthly_once",
   );
-  const weeklyOff = 7;
   const [secondTime, setSecondTime] = useState("18:00");
   const [secondDuration, setSecondDuration] = useState(60);
   const [result, setResult] = useState<Awaited<
@@ -58,7 +57,8 @@ export function MonthlyPackageEstimator({
         await previewMonthlyPackage({
           startDate: packageStartDate,
           frequency,
-          weeklyOff,
+          addressId,
+          cookId,
           startTimes:
             frequency === "monthly_once"
               ? [firstTime]
@@ -231,7 +231,6 @@ export function MonthlyPackageEstimator({
                 cookId,
                 frequency,
                 startDate: packageStartDate,
-                weeklyOff,
                 startTimes: frequency === "monthly_once" ? [firstTime] : [firstTime, secondTime],
                 durations: frequency === "monthly_once" ? [firstDuration] : [firstDuration, secondDuration],
                 partySize,

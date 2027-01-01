@@ -10,6 +10,8 @@ import { previewMonthlyPackage } from "@/app/actions/customer-bookings";
 const input = {
   startDate: "2030-01-01",
   frequency: "monthly_once",
+  addressId: "d3000000-0000-4000-8000-000000000001",
+  cookId: "d3000000-0000-4000-8000-000000000002",
   startTimes: ["09:15"],
   durations: [60],
 };
@@ -33,7 +35,12 @@ describe("monthly package preview", () => {
   it("uses the configured package price and server-generated visits", async () => {
     rpc.mockImplementation((name: string) =>
       Promise.resolve({
-        data: name === "preview_monthly_package" ? [terms] : occurrences,
+        data:
+          name === "get_dynamic_weekly_off_day"
+            ? 7
+            : name === "preview_monthly_package"
+              ? [terms]
+              : occurrences,
         error: null,
       }),
     );
@@ -56,18 +63,26 @@ describe("monthly package preview", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
   it("reports disabled or missing pricing", async () => {
-    rpc.mockResolvedValue({
-      data: null,
-      error: { message: "Monthly package is unavailable" },
-    });
+    rpc.mockImplementation((name: string) =>
+      Promise.resolve(
+        name === "get_dynamic_weekly_off_day"
+          ? { data: 7, error: null }
+          : {
+              data: null,
+              error: { message: "Monthly package is unavailable" },
+            },
+      ),
+    );
     expect((await previewMonthlyPackage(input)).error).toContain("unavailable");
   });
   it("explains overlapping package visits", async () => {
     rpc.mockImplementation((name: string) =>
       Promise.resolve(
-        name === "preview_monthly_package"
-          ? { data: [terms], error: null }
-          : {
+        name === "get_dynamic_weekly_off_day"
+          ? { data: 7, error: null }
+          : name === "preview_monthly_package"
+            ? { data: [terms], error: null }
+            : {
               data: null,
               error: { message: "Visits for the same booking cannot overlap" },
             },
@@ -88,9 +103,11 @@ describe("monthly package preview", () => {
     rpc.mockImplementation((name: string) =>
       Promise.resolve({
         data:
-          name === "preview_monthly_package"
-            ? [terms]
-            : occurrences.map((visit) => ({ ...visit, pricing_version: 2 })),
+          name === "get_dynamic_weekly_off_day"
+            ? 7
+            : name === "preview_monthly_package"
+              ? [terms]
+              : occurrences.map((visit) => ({ ...visit, pricing_version: 2 })),
         error: null,
       }),
     );
@@ -99,13 +116,19 @@ describe("monthly package preview", () => {
     );
   });
   it("keeps the existing terms preview for unsupported package configurations", async () => {
-    rpc.mockResolvedValue({
-      data: [{ ...terms, schedule_supported: false }],
-      error: null,
-    });
+    rpc.mockImplementation((name: string) =>
+      Promise.resolve(
+        name === "get_dynamic_weekly_off_day"
+          ? { data: 7, error: null }
+          : {
+              data: [{ ...terms, schedule_supported: false }],
+              error: null,
+            },
+      ),
+    );
     const result = await previewMonthlyPackage(input);
     expect(result.preview?.schedule_supported).toBe(false);
     expect(result.occurrences).toBeUndefined();
-    expect(rpc).toHaveBeenCalledOnce();
+    expect(rpc).toHaveBeenCalledTimes(2);
   });
 });

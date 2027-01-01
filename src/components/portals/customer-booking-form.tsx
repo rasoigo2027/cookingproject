@@ -637,9 +637,9 @@ export function CustomerBookingForm({
                 </div>
               </fieldset>
               <div className="border-border bg-muted mt-4 rounded-xl border p-4 text-sm">
-                <p className="font-semibold">Monday–Saturday · 6 service days</p>
+                <p className="font-semibold">Six service days per week</p>
                 <p className="text-muted-foreground mt-1">
-                  RasoiGo sets Sunday as the weekly off.
+                  RasoiGo automatically allocates weekly offs for each cook and locality.
                 </p>
               </div>
             </div>

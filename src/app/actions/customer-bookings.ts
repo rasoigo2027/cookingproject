@@ -72,6 +72,8 @@ export async function previewOneTimeQuote(
 const packagePreviewSchema = z.object({
   startDate: z.iso.date(),
   frequency: z.enum(["monthly_once", "monthly_twice"]),
+  addressId: z.uuid(),
+  cookId: z.uuid(),
   startTimes: z
     .array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/))
     .min(1)
@@ -89,12 +91,23 @@ export async function previewMonthlyPackage(input: unknown): Promise<{
   if (!parsed.success) {
     return { error: "Check the start date, package and visit times." };
   }
-  const { startDate, frequency, startTimes, durations } = parsed.data;
-  const weeklyOff = 7;
+  const { startDate, frequency, startTimes, durations, addressId } =
+    parsed.data;
   const slots = frequency === "monthly_once" ? 1 : 2;
   if (startTimes.length !== slots || durations.length !== slots) {
     return { error: "Choose a start time and duration for each visit." };
   }
+  const weeklyOffResult = await supabase.rpc("get_dynamic_weekly_off_day", {
+    p_address_id: addressId,
+    p_start_date: startDate,
+  });
+  if (weeklyOffResult.error || typeof weeklyOffResult.data !== "number") {
+    return {
+      error:
+        "RasoiGo could not determine a dynamic weekly-off policy for this address. Try again later.",
+    };
+  }
+  const weeklyOff = weeklyOffResult.data;
   const args = {
     p_start_date: startDate,
     p_frequency: frequency,
@@ -504,6 +517,44 @@ function bookingNeedsNonVeg(selectedItems: unknown) {
         item.dietaryType === "non_vegetarian",
     )
   );
+}
+
+export async function acceptAlternateCook(input: unknown): Promise<{
+  accepted?: boolean;
+  error?: string;
+}> {
+  const { supabase } = await requireCustomerSession();
+  const parsed = z
+    .object({
+      bookingId: z.uuid(),
+      occurrenceId: z.uuid(),
+      offeredCookId: z.uuid(),
+    })
+    .safeParse(input);
+  if (!parsed.success) {
+    return { error: "Choose an offered alternate cook." };
+  }
+  const { data, error } = await supabase.rpc(
+    "accept_booking_assignment_alternate",
+    {
+      p_booking_id: parsed.data.bookingId,
+      p_occurrence_id: parsed.data.occurrenceId,
+      p_offered_cook_id: parsed.data.offeredCookId,
+    },
+  );
+  if (error) {
+    return {
+      error: "The alternate cook could not be confirmed. Refresh and try again.",
+    };
+  }
+  if (data !== true) {
+    return {
+      error:
+        "This offer is no longer available. The occurrence needs alternate-cook review.",
+    };
+  }
+  revalidatePath("/customer/bookings");
+  return { accepted: true };
 }
 
 export async function rescheduleCustomerBooking(

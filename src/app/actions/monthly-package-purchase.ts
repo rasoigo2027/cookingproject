@@ -34,7 +34,17 @@ export async function createMonthlyPackagePurchase(input: unknown) {
     return { error: "Test payments are not configured." };
   const admin = createAdminClient();
   const requestId = randomUUID();
-  const weeklyOff = 7;
+  const weeklyOffResult = await admin.rpc("get_dynamic_weekly_off_day", {
+    p_address_id: parsed.data.addressId,
+    p_start_date: parsed.data.startDate,
+  });
+  if (weeklyOffResult.error || typeof weeklyOffResult.data !== "number") {
+    return {
+      error:
+        "RasoiGo could not determine a dynamic weekly-off policy. Review the schedule and try again.",
+    };
+  }
+  const weeklyOff = weeklyOffResult.data;
   const created = await admin.rpc("create_monthly_package_entitlement", {
     p_request_id: requestId,
     p_address_id: parsed.data.addressId,

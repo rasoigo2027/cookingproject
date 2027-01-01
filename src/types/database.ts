@@ -131,6 +131,25 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      booking_assignment_offers: {
+        Row: {
+          id: string;
+          booking_id: string;
+          occurrence_id: string;
+          offered_cook_id: string;
+          offered_by: string;
+          reason: string;
+          status: "offered" | "accepted" | "expired" | "declined" | "superseded";
+          expires_at: string;
+          accepted_at: string | null;
+          accepted_cook_id: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       cook_availability_overrides: {
         Row: {
           id: string;
@@ -1925,6 +1944,24 @@ export type Database = {
         Args: { p_booking_id: string; p_service_date: string };
         Returns: Json;
       };
+      accept_booking_assignment_alternate: {
+        Args: {
+          p_booking_id: string;
+          p_occurrence_id: string;
+          p_offered_cook_id: string;
+        };
+        Returns: boolean;
+      };
+      offer_booking_assignment_alternate: {
+        Args: {
+          p_booking_id: string;
+          p_occurrence_id: string;
+          p_offered_cook_id: string;
+          p_admin_id: string;
+          p_reason: string;
+        };
+        Returns: string;
+      };
       unpaid_cook_payout_visits: {
         Args: Record<string, never>;
         Returns: {
@@ -1987,6 +2024,10 @@ export type Database = {
           visit_count: number;
           total: number;
         }[];
+      };
+      get_dynamic_weekly_off_day: {
+        Args: { p_address_id: string; p_start_date: string };
+        Returns: number;
       };
       get_automatic_weekly_off_day: {
         Args: Record<string, never>;
