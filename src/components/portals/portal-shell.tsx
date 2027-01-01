@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import {
   Banknote,
+  ChartNoAxesCombined,
   CalendarDays,
   ChefHat,
   CircleUserRound,
@@ -51,6 +52,7 @@ const portalLinks: Record<PortalKind, PortalLink[]> = {
   ],
   admin: [
     { label: "Overview", href: "/admin", icon: LayoutDashboard },
+    { label: "Analytics", href: "/admin/analytics", icon: ChartNoAxesCombined },
     { label: "Customers", href: "/admin/customers", icon: UserRound },
     { label: "Cooks", href: "/admin/cooks", icon: ChefHat },
     { label: "Workforce", href: "/admin/workforce", icon: Users },
@@ -101,6 +103,8 @@ const descriptions: Record<PortalKind, string> = {
 const adminDescriptions: Record<string, string> = {
   overview:
     "A quick view of bookings, cook readiness, and work needing attention.",
+  analytics:
+    "Review real bookings, workforce readiness, cancellations and staffing shortages.",
   customers: "Browse customer accounts and their booking activity.",
   cooks: "Review approved cooks and the PIN codes they serve.",
   workforce: "Review cook availability, assignments and locality coverage.",

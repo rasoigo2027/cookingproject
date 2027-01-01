@@ -23,6 +23,9 @@ import { AdminCookDirectory } from "@/components/portals/admin-cook-directory";
 import { AdminCookReview } from "@/components/portals/admin-cook-review";
 import { AdminWorkforce } from "@/components/portals/admin-workforce";
 import { AdminLeave } from "@/components/portals/admin-leave";
+import { AdminAnalytics } from "@/components/portals/admin-analytics";
+import { loadAdminAnalytics } from "@/lib/database/admin-analytics";
+import { getIndiaDateKey } from "@/lib/cook-schedule";
 import { PortalShell } from "@/components/portals/portal-shell";
 import { isFinancialApproverEmail, requireAdminSession } from "@/lib/supabase/admin-session";
 import { getServiceBasePrices } from "@/lib/service-pricing-settings";
@@ -30,6 +33,7 @@ import { getRiseHourlyRates } from "@/lib/rise-pricing-settings";
 
 const adminSections = new Set([
   "overview",
+  "analytics",
   "customers",
   "cooks",
   "workforce",
@@ -81,6 +85,24 @@ export default async function AdminSection({
 
   if (section === "leave")
     return <AdminLeave admin={admin} searchParams={searchParams} />;
+
+  if (section === "analytics") {
+    const analytics = await loadAdminAnalytics(
+      admin,
+      getIndiaDateKey(new Date()),
+    );
+    return (
+      <AdminAnalytics
+        data={{
+          ...analytics,
+          hiring_classifications:
+            "hiring_classifications" in analytics
+              ? analytics.hiring_classifications
+              : [],
+        }}
+      />
+    );
+  }
 
   if (section === "bookings") {
     return (
