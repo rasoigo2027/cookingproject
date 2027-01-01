@@ -109,7 +109,7 @@ as $$
         periods.starts+7*((
           select count(*)::integer
           from finite_dates
-          where finite.day between periods.starts and periods.ends
+          where finite_dates.day between periods.starts and periods.ends
         )+1)-1
       )::timestamp,
       interval '1 day'
