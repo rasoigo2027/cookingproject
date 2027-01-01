@@ -216,9 +216,23 @@ export function CustomerBookingForm({
       setCookId("");
       setAssignmentMode("choose");
       if (availableCooks.length === 0) {
+        const requestedDate =
+          request.frequency === "one_time"
+            ? new Intl.DateTimeFormat("en-IN", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+                timeZone: "Asia/Kolkata",
+              }).format(new Date(`${request.serviceDate}T00:00:00+05:30`))
+            : `your ${request.frequency} schedule starting ${new Intl.DateTimeFormat("en-IN", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+                timeZone: "Asia/Kolkata",
+              }).format(new Date(`${request.subscriptionStartDate}T00:00:00+05:30`))}`;
         setNotice(
           result.error ??
-            "No active cook matches your address and start time for at least 60 minutes. Please try another option later.",
+            `No cook is available for ${requestedDate} at ${startTime} IST for at least 60 minutes. This may overlap a confirmed booking, leave, working hours or cook capacity. Choose another date or time.`,
         );
         setHasCookCandidates(false);
         return;
@@ -349,14 +363,6 @@ export function CustomerBookingForm({
   if (addresses.length === 0) {
     return (
       <div className="mt-8 max-w-3xl">
-        <MonthlyPackageEstimator
-          enabledDurations={enabledDurations}
-          addressId={addressId || undefined}
-          cookId={cookId || undefined}
-          partySize={partySize ?? undefined}
-          selectedItems={selectedMenuItems}
-          assignmentMode={assignmentMode}
-        />
         <div className="border-border bg-background mt-7 rounded-2xl border p-6">
           <p className="font-semibold">Add a service address first</p>
           <p className="text-muted-foreground mt-2 leading-relaxed">
@@ -375,14 +381,6 @@ export function CustomerBookingForm({
 
   return (
     <div className="mt-8 max-w-3xl">
-      <MonthlyPackageEstimator
-        enabledDurations={enabledDurations}
-        addressId={addressId || undefined}
-        cookId={cookId || undefined}
-        partySize={partySize ?? undefined}
-        selectedItems={selectedMenuItems}
-        assignmentMode={assignmentMode}
-      />
       <form
         onSubmit={
           hasCookCandidates ? findCooksForPartySize : findMinimumDurationCooks
@@ -757,6 +755,24 @@ export function CustomerBookingForm({
           </button>
         </fieldset>
       </form>
+
+      <section
+        aria-label="Optional monthly package purchase"
+        className="mt-10"
+      >
+        <p className="text-muted-foreground mb-2 text-sm">
+          Optional package purchase — this is separate from the normal booking
+          above.
+        </p>
+        <MonthlyPackageEstimator
+          enabledDurations={enabledDurations}
+          addressId={addressId || undefined}
+          cookId={cookId || undefined}
+          partySize={partySize ?? undefined}
+          selectedItems={selectedMenuItems}
+          assignmentMode={assignmentMode}
+        />
+      </section>
 
       {cooks && cooks.length > 0 && (
         <section
