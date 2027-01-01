@@ -117,18 +117,6 @@ export function listAvailableCooksForReschedule(
   });
 }
 
-export function listApprovedCooksForPostalCode(
-  supabase: CustomerBookingClient,
-  postalCode: string,
-) {
-  return supabase
-    .from("cook_profiles")
-    .select("id, display_name, supported_cuisines")
-    .eq("is_active", true)
-    .contains("service_postal_codes", [postalCode])
-    .order("display_name", { ascending: true });
-}
-
 export function cancelCustomerBooking(
   supabase: CustomerBookingClient,
   bookingId: string,

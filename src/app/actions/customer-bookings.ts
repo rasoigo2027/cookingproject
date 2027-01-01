@@ -8,14 +8,11 @@ import {
   getBookingQuotePreview,
   listAvailableCooks,
   listAvailableCooksForReschedule,
-  listApprovedCooksForPostalCode,
   rescheduleCustomerBooking as rescheduleCustomerBookingRecord,
   type AvailableCook,
   type CustomerBookingForManagement,
   type BookingQuotePreview,
 } from "@/lib/database/customer-bookings";
-import { getCustomerAddressPostalCode } from "@/lib/database/customer-addresses";
-import { getServiceAreaReadiness } from "@/lib/service-area-readiness";
 import {
   getCustomerBookingPartySizeForAvailability,
   isCustomerBookingChangeAllowed,
@@ -227,58 +224,6 @@ export async function searchAvailableCooks(
   }
 
   return getAvailableCookOptions(supabase, data, requiresNonVeg);
-}
-
-export async function searchApprovedCooksForAddress(
-  addressId: unknown,
-): Promise<{ cooks?: AvailableCookOption[]; error?: string }> {
-  const { supabase, userId } = await requireCustomerSession();
-  const parsedAddressId = z.uuid().safeParse(addressId);
-
-  if (!parsedAddressId.success) {
-    return { error: "Choose one of your saved addresses to see cooks." };
-  }
-
-  const { data: address, error: addressError } =
-    await getCustomerAddressPostalCode(supabase, userId, parsedAddressId.data);
-
-  if (addressError) {
-    return { error: "We couldn't load this address. Please try again." };
-  }
-
-  if (!address) {
-    return { error: "Choose one of your saved addresses to see cooks." };
-  }
-
-  const readinessResult = await getServiceAreaReadiness(
-    supabase,
-    address.postal_code,
-  );
-  if (readinessResult.error) {
-    return {
-      error: "We couldn't check service availability. Please try again.",
-    };
-  }
-  if (!readinessResult.data?.isReady) {
-    const readiness = readinessResult.data;
-    return {
-      error: `Bookings are not open in PIN ${address.postal_code} yet. It needs ${readiness?.cooksNeeded ?? 11} more approved cooks and ${readiness?.nonVegCooksNeeded ?? 3} more non-veg cooks.`,
-    };
-  }
-
-  const { data, error } = await listApprovedCooksForPostalCode(
-    supabase,
-    address.postal_code,
-  );
-
-  if (error) {
-    return {
-      error:
-        "We couldn't load approved cooks for this location. Please try again.",
-    };
-  }
-
-  return getAvailableCookOptions(supabase, data, false);
 }
 
 async function loadEditableBooking(
