@@ -50,7 +50,7 @@ export function BookingReviewSummary({
   frequency: BookingFrequency;
   serviceDate: string;
   subscriptionStartDate: string;
-  weeklySchedule: "weekdays" | "weekends" | null;
+  weeklySchedule: "sixdays" | "weekdays" | "weekends" | null;
   firstRecurringVisitDate: string | null;
   startTime: string;
   endTime: string;

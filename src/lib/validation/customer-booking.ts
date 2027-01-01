@@ -2,11 +2,17 @@ import { z } from "zod";
 
 const timeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const weeklyScheduleWeekdays = {
+  sixdays: [1, 2, 3, 4, 5, 6],
   weekdays: [1, 2, 3, 4, 5],
   weekends: [6, 7],
 } as const;
 
 export const weeklyScheduleOptions = [
+  {
+    value: "sixdays",
+    label: "Six days (Monday – Saturday)",
+    weekdays: weeklyScheduleWeekdays.sixdays,
+  },
   {
     value: "weekdays",
     label: "Weekdays (Monday – Friday)",
@@ -148,7 +154,7 @@ export const customerBookingRequestSchema = z
       frequency: z.literal("weekly"),
       serviceDate: z.null(),
       subscriptionStartDate: z.iso.date(),
-      weeklySchedule: z.enum(["weekdays", "weekends"]),
+      weeklySchedule: z.enum(["sixdays", "weekdays", "weekends"]),
     }),
     z.object({
       ...scheduleFields,
@@ -162,7 +168,7 @@ export const customerBookingRequestSchema = z
     (
       value,
     ): BookingScheduleRequest & {
-      weeklySchedule: "weekdays" | "weekends" | null;
+      weeklySchedule: "sixdays" | "weekdays" | "weekends" | null;
     } => ({
       ...value,
       scheduleType:

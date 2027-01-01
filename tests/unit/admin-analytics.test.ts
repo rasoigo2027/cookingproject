@@ -59,6 +59,23 @@ describe("admin analytics", () => {
             })),
           })),
         };
+      if (
+        table === "monthly_package_entitlements" ||
+        table === "monthly_package_test_verified_payments"
+      )
+        return {
+          select: vi.fn(() => ({
+            gte: vi.fn(() => ({
+              lte: vi.fn().mockResolvedValue(result([])),
+            })),
+          })),
+        };
+      if (
+        table === "monthly_package_entitlement_visits" ||
+        table === "monthly_package_entitlement_audit" ||
+        table === "monthly_package_test_orders"
+      )
+        return { select: vi.fn().mockResolvedValue(result([])) };
       throw new Error(`Unexpected table ${table}`);
     });
     const rpc = vi.fn().mockResolvedValue({ data: [], error: null });

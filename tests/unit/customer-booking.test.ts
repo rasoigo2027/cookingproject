@@ -63,7 +63,7 @@ describe("customerBookingRequestSchema", () => {
         weeklySchedule: null,
       }).success,
     ).toBe(false);
-    expect(weeklyScheduleOptions).toHaveLength(2);
+    expect(weeklyScheduleOptions).toHaveLength(3);
   });
 
   it("accepts monthly bookings without weekly days", () => {

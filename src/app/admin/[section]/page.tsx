@@ -88,9 +88,22 @@ export default async function AdminSection({
     return <AdminLeave admin={admin} searchParams={searchParams} />;
 
   if (section === "analytics") {
+    const resolvedSearchParams = await searchParams;
+    const rawDays = Array.isArray(resolvedSearchParams.days)
+      ? resolvedSearchParams.days[0]
+      : resolvedSearchParams.days;
+    const selectedDays = ["7", "30", "90"].includes(rawDays ?? "")
+      ? Number(rawDays)
+      : 30;
+    const today = getIndiaDateKey(new Date());
+    const periodStart = new Date(`${today}T00:00:00+05:30`);
+    periodStart.setUTCDate(periodStart.getUTCDate() - (selectedDays - 1));
+    const periodStartIso = periodStart.toISOString().slice(0, 10);
     const analytics = await loadAdminAnalytics(
       admin,
-      getIndiaDateKey(new Date()),
+      today,
+      periodStartIso,
+      today,
     );
     return (
       <AdminAnalytics

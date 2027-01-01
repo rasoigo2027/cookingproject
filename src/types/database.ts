@@ -117,6 +117,20 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      monthly_package_entitlement_audit: {
+        Row: {
+          id: number;
+          entitlement_id: string;
+          visit_id: string | null;
+          actor_id: string | null;
+          action: string;
+          details: Json;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       cook_availability_overrides: {
         Row: {
           id: string;

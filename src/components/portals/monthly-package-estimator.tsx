@@ -2,7 +2,6 @@
 
 import { useState, useTransition, type FormEvent } from "react";
 import { previewMonthlyPackage } from "@/app/actions/customer-bookings";
-import { getTodayInIndia } from "@/lib/validation/customer-booking";
 import { MonthlyPackagePurchase } from "@/components/portals/monthly-package-purchase";
 
 const weekdays = [
@@ -31,6 +30,9 @@ export function MonthlyPackageEstimator({
   partySize,
   selectedItems,
   assignmentMode,
+  startDate,
+  startTime,
+  duration,
 }: {
   enabledDurations: number[];
   addressId?: string;
@@ -38,15 +40,15 @@ export function MonthlyPackageEstimator({
   partySize?: number;
   selectedItems?: { kind: "dish" | "extra"; id: string; name: string; dietaryType?: "vegetarian" | "egg" | "non_vegetarian" }[];
   assignmentMode?: "choose" | "auto";
+  startDate?: string;
+  startTime?: string;
+  duration?: number;
 }) {
   const [frequency, setFrequency] = useState<"monthly_once" | "monthly_twice">(
     "monthly_once",
   );
-  const [startDate, setStartDate] = useState("");
   const [weeklyOff, setWeeklyOff] = useState(7);
-  const [firstTime, setFirstTime] = useState("09:00");
   const [secondTime, setSecondTime] = useState("18:00");
-  const [firstDuration, setFirstDuration] = useState(60);
   const [secondDuration, setSecondDuration] = useState(60);
   const [result, setResult] = useState<Awaited<
     ReturnType<typeof previewMonthlyPackage>
@@ -55,6 +57,9 @@ export function MonthlyPackageEstimator({
   const durations = [...new Set([60, 90, 120, 150, ...enabledDurations])].sort(
     (a, b) => a - b,
   );
+  const packageStartDate = startDate ?? "";
+  const firstTime = startTime ?? "09:00";
+  const firstDuration = duration ?? 60;
 
   function preview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -62,7 +67,7 @@ export function MonthlyPackageEstimator({
     startTransition(async () => {
       setResult(
         await previewMonthlyPackage({
-          startDate,
+          startDate: packageStartDate,
           frequency,
           weeklyOff,
           startTimes:
@@ -115,36 +120,6 @@ export function MonthlyPackageEstimator({
               <option value="monthly_twice">Twice daily</option>
             </select>
           </label>
-          <label className="text-sm font-bold">
-            First visit start time
-            <input
-              className="rg-field mt-2"
-              type="time"
-              value={firstTime}
-              required
-              onChange={(event) => {
-                setFirstTime(event.target.value);
-                clearResult();
-              }}
-            />
-          </label>
-          <label className="text-sm font-bold">
-            First visit duration
-            <select
-              className="rg-field mt-2"
-              value={firstDuration}
-              onChange={(event) => {
-                setFirstDuration(Number(event.target.value));
-                clearResult();
-              }}
-            >
-              {durations.map((minutes) => (
-                <option key={minutes} value={minutes}>
-                  {minutes} minutes
-                </option>
-              ))}
-            </select>
-          </label>
           {frequency === "monthly_twice" && (
             <>
               <label className="text-sm font-bold">
@@ -180,20 +155,6 @@ export function MonthlyPackageEstimator({
             </>
           )}
           <label className="text-sm font-bold">
-            Preferred start date
-            <input
-              className="rg-field mt-2"
-              type="date"
-              min={getTodayInIndia()}
-              value={startDate}
-              onChange={(event) => {
-                setStartDate(event.target.value);
-                clearResult();
-              }}
-              required
-            />
-          </label>
-          <label className="text-sm font-bold">
             Weekly off
             <select
               className="rg-field mt-2"
@@ -213,7 +174,7 @@ export function MonthlyPackageEstimator({
         </fieldset>
         <button
           type="submit"
-          disabled={isPending}
+          disabled={isPending || !packageStartDate}
           className="rg-action rg-action--primary disabled:opacity-70"
         >
           {isPending ? "Calculating…" : "Preview estimate"}
@@ -296,7 +257,7 @@ export function MonthlyPackageEstimator({
                 addressId,
                 cookId,
                 frequency,
-                startDate,
+                startDate: packageStartDate,
                 weeklyOff,
                 startTimes: frequency === "monthly_once" ? [firstTime] : [firstTime, secondTime],
                 durations: frequency === "monthly_once" ? [firstDuration] : [firstDuration, secondDuration],

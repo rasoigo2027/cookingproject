@@ -30,6 +30,17 @@ export function AdminAnalytics({ data }: { data: AdminAnalytics & {
     `${Math.max(4, Math.round((value / cookReadinessMaximum) * 100))}%`;
   return (
     <PortalShell kind="admin" section="analytics">
+      <div className="mt-6 flex flex-wrap gap-2" aria-label="Analytics date range">
+        {[["7D", 7], ["30D", 30], ["90D", 90]].map(([label, days]) => (
+          <Link
+            key={String(label)}
+            href={`/admin/analytics?days=${days}`}
+            className="rg-action rg-action--secondary px-4 py-2 text-xs"
+          >
+            {label}
+          </Link>
+        ))}
+      </div>
       <section
         aria-label="Analytics snapshot"
         className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
@@ -76,6 +87,45 @@ export function AdminAnalytics({ data }: { data: AdminAnalytics & {
             <p className="text-muted-foreground mt-1 text-xs">{detail}</p>
           </article>
         ))}
+      </section>
+
+      <section
+        aria-labelledby="monthly-package-analytics"
+        className="mt-6"
+      >
+        <div className="mb-3">
+          <h2 id="monthly-package-analytics" className="font-serif text-xl">
+            Monthly packages
+          </h2>
+          <p className="text-muted-foreground mt-1 text-xs">
+            Authoritative entitlement and Test Mode payment records
+          </p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[
+            ["Package purchases", data.package_purchases, "Total package entitlements"],
+            ["Active once-daily", data.active_once_daily_packages, "26 visits per cycle"],
+            ["Active twice-daily", data.active_twice_daily_packages, "52 visits per cycle"],
+            [
+              "Test Mode revenue",
+              `₹${(data.package_test_revenue_paise / 100).toLocaleString("en-IN")}`,
+              "Verified Test Mode collections only",
+            ],
+            ["Visits used", data.package_visits_used, "Deductions from package balances"],
+            ["Visits remaining", data.package_visits_remaining, "Authoritative remaining balance"],
+            ["Upcoming expiries", data.package_upcoming_expiries, "Within the selected period"],
+            ["Expired packages", data.package_expired, "No rollover"],
+            ["Customer cancellations", data.package_customer_cancellations, "Package visits deducted"],
+            ["Service restorations", data.package_service_restorations, "Cook or RasoiGo cancellation"],
+            ["Reconciliation mismatches", data.package_reconciliation_mismatches, "Purchase, payment or visit mismatch"],
+          ].map(([label, value, detail]) => (
+            <article key={String(label)} className="rg-card p-5">
+              <p className="text-muted-foreground text-sm font-semibold">{label}</p>
+              <p className="mt-3 font-serif text-3xl tabular-nums">{value}</p>
+              <p className="text-muted-foreground mt-1 text-xs">{detail}</p>
+            </article>
+          ))}
+        </div>
       </section>
 
       <div className="mt-6 grid gap-4 lg:grid-cols-2">

@@ -567,6 +567,7 @@ export async function createCustomerBooking(
   assignment: unknown,
   menuSelection: unknown,
   quoteInput?: unknown,
+  visitSlots?: unknown,
 ): Promise<{ bookingId?: string; error?: string }> {
   const { supabase } = await requireCustomerSession();
   const parsedRequest = customerBookingRequestSchema.safeParse(input);
@@ -574,6 +575,9 @@ export async function createCustomerBooking(
   const parsedMenuSelection =
     customerBookingMenuSelectionSchema.safeParse(menuSelection);
   const parsedQuote = reviewedQuoteSchema.safeParse(quoteInput);
+  const parsedVisitSlots = z
+    .object({ secondStartTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) })
+    .safeParse(visitSlots);
 
   if (
     !parsedRequest.success ||
@@ -672,6 +676,30 @@ export async function createCustomerBooking(
     throw new Error(
       "The booking was created without returning its identifier.",
     );
+  }
+
+  if (
+    parsedRequest.data.frequency === "weekly" &&
+    parsedVisitSlots.success
+  ) {
+    const secondRequest = {
+      ...parsedRequest.data,
+      startTime: parsedVisitSlots.data.secondStartTime,
+    };
+    const second = await createCustomerBookingRecord(
+      supabase,
+      secondRequest,
+      parsedAssignment.data.mode,
+      parsedAssignment.data.cookId,
+      parsedMenuSelection.data,
+    );
+    if (second.error || !second.data) {
+      await cancelCustomerBookingRecord(supabase, data);
+      return {
+        error:
+          "The second weekly visit could not be scheduled. No weekly twice-daily booking was confirmed. Try another time.",
+      };
+    }
   }
 
   revalidatePath("/customer/bookings");

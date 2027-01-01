@@ -86,8 +86,12 @@ export function CustomerBookingForm({
   const [serviceDate, setServiceDate] = useState("");
   const [subscriptionStartDate, setSubscriptionStartDate] = useState("");
   const [weeklySchedule, setWeeklySchedule] = useState<
-    "weekdays" | "weekends" | null
-  >(initialScheduleType === "recurring" ? "weekdays" : null);
+    "sixdays" | "weekdays" | "weekends" | null
+  >(initialScheduleType === "recurring" ? "sixdays" : null);
+  const [weeklyVisitFrequency, setWeeklyVisitFrequency] = useState<
+    "once" | "twice"
+  >("once");
+  const [secondStartTime, setSecondStartTime] = useState("18:00");
   const [startTime, setStartTime] = useState("09:00");
   const [partySize, setPartySize] = useState<number | null>(null);
   const [serviceDurationMinutes, setServiceDurationMinutes] = useState<
@@ -205,13 +209,31 @@ export function CustomerBookingForm({
     if (!request) return;
 
     startTransition(async () => {
-      const result = await searchAvailableCooks(request, requiresNonVegCook);
-      if (result.error) {
-        setNotice(result.error);
+      const firstResult = await searchAvailableCooks(
+        request,
+        requiresNonVegCook,
+      );
+      if (firstResult.error) {
+        setNotice(firstResult.error);
         return;
       }
-
-      const availableCooks = result.cooks ?? [];
+      const secondRequest =
+        frequency === "weekly" && weeklyVisitFrequency === "twice"
+          ? { ...request, startTime: secondStartTime }
+          : null;
+      const secondResult = secondRequest
+        ? await searchAvailableCooks(secondRequest, requiresNonVegCook)
+        : null;
+      if (secondResult?.error) {
+        setNotice(secondResult.error);
+        return;
+      }
+      const secondCookIds = new Set(
+        (secondResult?.cooks ?? []).map((cook) => cook.id),
+      );
+      const availableCooks = secondResult
+        ? (firstResult.cooks ?? []).filter((cook) => secondCookIds.has(cook.id))
+        : (firstResult.cooks ?? []);
       setCooks(null);
       setCookId("");
       setAssignmentMode("choose");
@@ -231,7 +253,7 @@ export function CustomerBookingForm({
                 timeZone: "Asia/Kolkata",
               }).format(new Date(`${request.subscriptionStartDate}T00:00:00+05:30`))}`;
         setNotice(
-          result.error ??
+          firstResult.error ??
             `No cook is available for ${requestedDate} at ${startTime} IST for at least 60 minutes. This may overlap a confirmed booking, leave, working hours or cook capacity. Choose another date or time.`,
         );
         setHasCookCandidates(false);
@@ -254,13 +276,31 @@ export function CustomerBookingForm({
     if (!request) return;
 
     startTransition(async () => {
-      const result = await searchAvailableCooks(request, requiresNonVegCook);
-      if (result.error) {
-        setNotice(result.error);
+      const firstResult = await searchAvailableCooks(
+        request,
+        requiresNonVegCook,
+      );
+      if (firstResult.error) {
+        setNotice(firstResult.error);
         return;
       }
-
-      const availableCooks = result.cooks ?? [];
+      const secondRequest =
+        frequency === "weekly" && weeklyVisitFrequency === "twice"
+          ? { ...request, startTime: secondStartTime }
+          : null;
+      const secondResult = secondRequest
+        ? await searchAvailableCooks(secondRequest, requiresNonVegCook)
+        : null;
+      if (secondResult?.error) {
+        setNotice(secondResult.error);
+        return;
+      }
+      const secondCookIds = new Set(
+        (secondResult?.cooks ?? []).map((cook) => cook.id),
+      );
+      const availableCooks = secondResult
+        ? (firstResult.cooks ?? []).filter((cook) => secondCookIds.has(cook.id))
+        : (firstResult.cooks ?? []);
       setCooks(availableCooks);
       setCookId("");
       setAssignmentMode("choose");
@@ -298,6 +338,9 @@ export function CustomerBookingForm({
               basePrice: reviewedQuote.base_price,
               total: reviewedQuote.total,
             }
+          : undefined,
+        frequency === "weekly" && weeklyVisitFrequency === "twice"
+          ? { secondStartTime }
           : undefined,
       );
 
@@ -348,11 +391,18 @@ export function CustomerBookingForm({
             ...selectedWeeklySchedule.weekdays,
           ])
         : null;
-  const bookingPricing = getBookingPricing(
+  const baseBookingPricing = getBookingPricing(
     frequency,
     selectedDuration ?? 60,
     basePrices,
   );
+  const visitMultiplier =
+    frequency === "weekly" && weeklyVisitFrequency === "twice" ? 2 : 1;
+  const bookingPricing = {
+    ...baseBookingPricing,
+    originalPrice: baseBookingPricing.originalPrice * visitMultiplier,
+    launchPrice: baseBookingPricing.launchPrice * visitMultiplier,
+  };
   const selectedAddress = addresses.find((address) => address.id === addressId);
   const selectedCook = cooks?.find((cook) => cook.id === cookId) ?? null;
   const selectedEndTime =
@@ -488,7 +538,7 @@ export function CustomerBookingForm({
                       if (!event.target.checked) return;
                       invalidateScheduleSearch();
                       setFrequency(value);
-                      setWeeklySchedule(value === "weekly" ? "weekdays" : null);
+                      setWeeklySchedule(value === "weekly" ? "sixdays" : null);
                       if (value === "one_time") {
                         setSubscriptionStartDate("");
                       } else {
@@ -506,6 +556,44 @@ export function CustomerBookingForm({
 
           {frequency === "weekly" && (
             <div>
+              <fieldset>
+                <legend className="text-sm font-bold">Weekly frequency</legend>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {[
+                    ["once", "Once daily", "6 visits per week"],
+                    ["twice", "Twice daily", "12 visits per week"],
+                  ].map(([value, label, detail]) => (
+                    <label
+                      key={value}
+                      className={`border-border flex cursor-pointer items-start gap-3 rounded-xl border p-4 ${
+                        weeklyVisitFrequency === value
+                          ? "border-primary bg-muted"
+                          : ""
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="weeklyVisitFrequency"
+                        value={value}
+                        checked={weeklyVisitFrequency === value}
+                        onChange={() => {
+                          invalidateScheduleSearch();
+                          setWeeklyVisitFrequency(
+                            value === "twice" ? "twice" : "once",
+                          );
+                        }}
+                        className="accent-primary mt-1"
+                      />
+                      <span>
+                        <span className="block font-semibold">{label}</span>
+                        <span className="text-muted-foreground mt-1 block text-sm">
+                          {detail}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
               <label
                 htmlFor="booking-weekly-schedule"
                 className="text-sm font-bold"
@@ -518,7 +606,8 @@ export function CustomerBookingForm({
                 onChange={(event) => {
                   invalidateScheduleSearch();
                   setWeeklySchedule(
-                    event.target.value === "weekdays" ||
+                    event.target.value === "sixdays" ||
+                      event.target.value === "weekdays" ||
                       event.target.value === "weekends"
                       ? event.target.value
                       : null,
@@ -609,9 +698,37 @@ export function CustomerBookingForm({
             </div>
           )}
 
+          {frequency === "monthly" && (
+            <section
+              aria-labelledby="monthly-package-options"
+              className="border-border bg-background rounded-2xl border p-5"
+            >
+              <h2 id="monthly-package-options" className="font-serif text-xl">
+                Monthly package
+              </h2>
+              <p className="text-muted-foreground mt-2 text-sm">
+                Choose 26 once-daily visits or 52 twice-daily visits. The
+                package uses the date and start time selected above.
+              </p>
+              <MonthlyPackageEstimator
+                enabledDurations={enabledDurations}
+                addressId={addressId || undefined}
+                cookId={cookId || undefined}
+                partySize={partySize ?? undefined}
+                selectedItems={selectedMenuItems}
+                assignmentMode={assignmentMode}
+                startDate={subscriptionStartDate}
+                startTime={startTime}
+                duration={selectedDuration ?? undefined}
+              />
+            </section>
+          )}
+
           <div className="max-w-sm">
             <label htmlFor="booking-start-time" className="text-sm font-bold">
-              Start time
+              {frequency === "weekly" && weeklyVisitFrequency === "twice"
+                ? "First visit start time"
+                : "Start time"}
             </label>
             <input
               id="booking-start-time"
@@ -625,6 +742,27 @@ export function CustomerBookingForm({
               className="rg-field mt-2"
             />
           </div>
+          {frequency === "weekly" && weeklyVisitFrequency === "twice" && (
+            <div className="max-w-sm">
+              <label
+                htmlFor="booking-second-start-time"
+                className="text-sm font-bold"
+              >
+                Second visit start time
+              </label>
+              <input
+                id="booking-second-start-time"
+                type="time"
+                value={secondStartTime}
+                onChange={(event) => {
+                  invalidateScheduleSearch();
+                  setSecondStartTime(event.target.value);
+                }}
+                required
+                className="rg-field mt-2"
+              />
+            </div>
+          )}
           <p className="text-muted-foreground -mt-4 text-sm">
             Times use India Standard Time.
           </p>
@@ -714,6 +852,14 @@ export function CustomerBookingForm({
                           {bookingPricing.name} · {selectedDuration} min ·
                           groceries excluded
                         </p>
+                        {frequency === "weekly" && (
+                          <p className="text-muted-foreground mt-1 text-sm">
+                            Weekly off: Sunday ·{" "}
+                            {weeklyVisitFrequency === "twice"
+                              ? "12 visits per week"
+                              : "6 visits per week"}
+                          </p>
+                        )}
                       </div>
                       <p className="text-foreground font-serif text-2xl font-bold">
                         {formatIndianRupees(bookingPricing.launchPrice)}
@@ -755,24 +901,6 @@ export function CustomerBookingForm({
           </button>
         </fieldset>
       </form>
-
-      <section
-        aria-label="Optional monthly package purchase"
-        className="mt-10"
-      >
-        <p className="text-muted-foreground mb-2 text-sm">
-          Optional package purchase — this is separate from the normal booking
-          above.
-        </p>
-        <MonthlyPackageEstimator
-          enabledDurations={enabledDurations}
-          addressId={addressId || undefined}
-          cookId={cookId || undefined}
-          partySize={partySize ?? undefined}
-          selectedItems={selectedMenuItems}
-          assignmentMode={assignmentMode}
-        />
-      </section>
 
       {cooks && cooks.length > 0 && (
         <section

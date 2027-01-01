@@ -18,6 +18,17 @@ const analyticsSchema = z.object({
   approved_leave_today: z.number().int().nonnegative(),
   test_payments_verified: z.number().int().nonnegative(),
   test_payment_paise: z.number().int().nonnegative(),
+  package_purchases: z.number().int().nonnegative(),
+  active_once_daily_packages: z.number().int().nonnegative(),
+  active_twice_daily_packages: z.number().int().nonnegative(),
+  package_test_revenue_paise: z.number().int().nonnegative(),
+  package_visits_used: z.number().int().nonnegative(),
+  package_visits_remaining: z.number().int().nonnegative(),
+  package_upcoming_expiries: z.number().int().nonnegative(),
+  package_expired: z.number().int().nonnegative(),
+  package_customer_cancellations: z.number().int().nonnegative(),
+  package_service_restorations: z.number().int().nonnegative(),
+  package_reconciliation_mismatches: z.number().int().nonnegative(),
   insufficient_history: z.boolean(),
 });
 
@@ -26,6 +37,8 @@ export type AdminAnalytics = z.infer<typeof analyticsSchema>;
 export async function loadAdminAnalytics(
   admin: SupabaseClient<Database>,
   today: string,
+  startDate = today,
+  endDate = today,
 ) {
   const [
     confirmed,
@@ -37,6 +50,11 @@ export async function loadAdminAnalytics(
     leavePending,
     leaveApproved,
     testOrders,
+    packageEntitlements,
+    packageVisits,
+    packageAudit,
+    packageVerifiedPayments,
+    packageOrders,
   ] = await Promise.all([
     admin
       .from("customer_bookings")
@@ -76,6 +94,25 @@ export async function loadAdminAnalytics(
     admin
       .from("razorpay_test_verified_payments")
       .select("provider_payment_id, amount_paise"),
+    admin
+      .from("monthly_package_entitlements")
+      .select("id, frequency, status, payment_status, total_visits, used_visits, remaining_visits, expiry_date")
+      .gte("created_at", `${startDate}T00:00:00+05:30`)
+      .lte("created_at", `${endDate}T23:59:59.999+05:30`),
+    admin
+      .from("monthly_package_entitlement_visits")
+      .select("id, entitlement_id, booking_id, occurrence_id, status"),
+    admin
+      .from("monthly_package_entitlement_audit")
+      .select("action"),
+    admin
+      .from("monthly_package_test_verified_payments")
+      .select("provider_payment_id, amount_paise")
+      .gte("verified_at", `${startDate}T00:00:00+05:30`)
+      .lte("verified_at", `${endDate}T23:59:59.999+05:30`),
+    admin
+      .from("monthly_package_test_orders")
+      .select("entitlement_id, provider_order_id, status"),
   ]);
 
   for (const result of [
@@ -88,6 +125,11 @@ export async function loadAdminAnalytics(
     leavePending,
     leaveApproved,
     testOrders,
+    packageEntitlements,
+    packageVisits,
+    packageAudit,
+    packageVerifiedPayments,
+    packageOrders,
   ]) {
     if (result.error)
       throw new Error("Unable to load analytics data.", { cause: result.error });
@@ -96,6 +138,32 @@ export async function loadAdminAnalytics(
   const cookRows = cooks.data ?? [];
   const occurrenceRows = occurrences.data ?? [];
   const paymentRows = testOrders.data ?? [];
+  const entitlementRows = packageEntitlements.data ?? [];
+  const packageVisitRows = packageVisits.data ?? [];
+  const packageAuditRows = packageAudit.data ?? [];
+  const packagePaymentRows = packageVerifiedPayments.data ?? [];
+  const packageOrderRows = packageOrders.data ?? [];
+  const activeEntitlements = entitlementRows.filter(
+    (entitlement) =>
+      entitlement.status === "active" || entitlement.status === "exhausted",
+  );
+  const entitlementIds = new Set(entitlementRows.map((entitlement) => entitlement.id));
+  const orderEntitlementIds = new Set(
+    packageOrderRows
+      .map((order) => order.entitlement_id)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const mismatchCount =
+    entitlementRows.filter(
+      (entitlement) =>
+        (entitlement.status === "active" && entitlement.payment_status !== "verified") ||
+        (entitlement.payment_status === "verified" && !orderEntitlementIds.has(entitlement.id)),
+    ).length +
+    packageVisitRows.filter(
+      (visit) =>
+        !entitlementIds.has(visit.entitlement_id) ||
+        (visit.status === "scheduled" && visit.booking_id === null),
+    ).length;
   const metrics = {
     snapshot_date: today,
     confirmed_bookings: confirmed.count ?? 0,
@@ -119,6 +187,41 @@ export async function loadAdminAnalytics(
       (total, payment) => total + payment.amount_paise,
       0,
     ),
+    package_purchases: entitlementRows.length,
+    active_once_daily_packages: activeEntitlements.filter(
+      (entitlement) => entitlement.frequency === "monthly_once",
+    ).length,
+    active_twice_daily_packages: activeEntitlements.filter(
+      (entitlement) => entitlement.frequency === "monthly_twice",
+    ).length,
+    package_test_revenue_paise: packagePaymentRows.reduce(
+      (total, payment) => total + payment.amount_paise,
+      0,
+    ),
+    package_visits_used: entitlementRows.reduce(
+      (total, entitlement) => total + entitlement.used_visits,
+      0,
+    ),
+    package_visits_remaining: entitlementRows.reduce(
+      (total, entitlement) => total + entitlement.remaining_visits,
+      0,
+    ),
+    package_upcoming_expiries: entitlementRows.filter(
+      (entitlement) =>
+        entitlement.status === "active" &&
+        entitlement.expiry_date >= startDate &&
+        entitlement.expiry_date <= endDate,
+    ).length,
+    package_expired: entitlementRows.filter(
+      (entitlement) => entitlement.status === "expired",
+    ).length,
+    package_customer_cancellations: packageAuditRows.filter(
+      (audit) => audit.action === "customer_cancelled",
+    ).length,
+    package_service_restorations: packageAuditRows.filter(
+      (audit) => audit.action === "restored",
+    ).length,
+    package_reconciliation_mismatches: mismatchCount,
     insufficient_history:
       (completedOccurrence.count ?? 0) +
         (completedLegacy.count ?? 0) <
