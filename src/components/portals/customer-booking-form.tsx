@@ -719,12 +719,8 @@ export function CustomerBookingForm({
               className="border-border bg-background rounded-2xl border p-5"
             >
               <h2 id="monthly-package-options" className="font-serif text-xl">
-                Monthly package
+                Monthly visit frequency
               </h2>
-              <p className="text-muted-foreground mt-2 text-sm">
-                Choose 26 once-daily visits or 52 twice-daily visits. The
-                package uses the date and start time selected above.
-              </p>
               <MonthlyPackageEstimator
                 enabledDurations={enabledDurations}
                 addressId={addressId || undefined}

@@ -4,16 +4,6 @@ import { useState, useTransition, type FormEvent } from "react";
 import { previewMonthlyPackage } from "@/app/actions/customer-bookings";
 import { MonthlyPackagePurchase } from "@/components/portals/monthly-package-purchase";
 
-const weekdays = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-];
-
 function formatDate(date: string) {
   return new Intl.DateTimeFormat("en-IN", {
     day: "numeric",
@@ -47,7 +37,7 @@ export function MonthlyPackageEstimator({
   const [frequency, setFrequency] = useState<"monthly_once" | "monthly_twice">(
     "monthly_once",
   );
-  const [weeklyOff, setWeeklyOff] = useState(7);
+  const weeklyOff = 7;
   const [secondTime, setSecondTime] = useState("18:00");
   const [secondDuration, setSecondDuration] = useState(60);
   const [result, setResult] = useState<Awaited<
@@ -88,11 +78,9 @@ export function MonthlyPackageEstimator({
   }
 
   return (
-    <section className="border-border bg-background rounded-2xl border p-5">
-      <h3 className="font-semibold">Monthly package type</h3>
-      <p className="text-muted-foreground mt-3 text-sm leading-relaxed">
-        Choose your monthly visit frequency. The price, visits and terms are
-        loaded from the current package configuration.
+    <section>
+      <p className="text-muted-foreground text-sm leading-relaxed">
+        Choose once daily or twice daily. RasoiGo sets Sunday as the weekly off.
       </p>
       <form onSubmit={preview} className="mt-4 space-y-4">
         <fieldset
@@ -166,23 +154,6 @@ export function MonthlyPackageEstimator({
               </label>
             </>
           )}
-          <label className="text-sm font-bold">
-            Weekly off
-            <select
-              className="rg-field mt-2"
-              value={weeklyOff}
-              onChange={(event) => {
-                setWeeklyOff(Number(event.target.value));
-                clearResult();
-              }}
-            >
-              {weekdays.map((day, index) => (
-                <option key={day} value={index + 1}>
-                  {day}
-                </option>
-              ))}
-            </select>
-          </label>
         </fieldset>
         <button
           type="submit"
