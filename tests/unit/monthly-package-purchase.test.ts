@@ -50,7 +50,6 @@ describe("monthly package purchase", () => {
     const rpc = vi
       .fn()
       .mockResolvedValueOnce({ data: 7, error: null })
-      .mockResolvedValueOnce({ data: 7, error: null })
       .mockResolvedValueOnce({
         data: {
           entitlement_id: "d3000000-0000-4000-8000-000000000004",
