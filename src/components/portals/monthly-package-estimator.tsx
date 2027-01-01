@@ -3,6 +3,7 @@
 import { useState, useTransition, type FormEvent } from "react";
 import { previewMonthlyPackage } from "@/app/actions/customer-bookings";
 import { getTodayInIndia } from "@/lib/validation/customer-booking";
+import { MonthlyPackagePurchase } from "@/components/portals/monthly-package-purchase";
 
 const weekdays = [
   "Monday",
@@ -25,8 +26,18 @@ function formatDate(date: string) {
 
 export function MonthlyPackageEstimator({
   enabledDurations,
+  addressId,
+  cookId,
+  partySize,
+  selectedItems,
+  assignmentMode,
 }: {
   enabledDurations: number[];
+  addressId?: string;
+  cookId?: string;
+  partySize?: number;
+  selectedItems?: { kind: "dish" | "extra"; id: string; name: string; dietaryType?: "vegetarian" | "egg" | "non_vegetarian" }[];
+  assignmentMode?: "choose" | "auto";
 }) {
   const [frequency, setFrequency] = useState<"monthly_once" | "monthly_twice">(
     "monthly_once",
@@ -74,11 +85,12 @@ export function MonthlyPackageEstimator({
   return (
     <details className="border-border bg-background rounded-2xl border p-5">
       <summary className="focus-visible:outline-primary cursor-pointer font-semibold focus-visible:outline-2 focus-visible:outline-offset-2">
-        Explore monthly packages — not yet available
+        Monthly packages
       </summary>
       <p className="text-muted-foreground mt-3 text-sm leading-relaxed">
-        Preview package terms and potential visit times. This does not check
-        cook availability or reserve visits. Packages cannot be booked yet.
+        Preview package terms and potential visit times. Purchase requires a
+        selected cook and address. Verified payments activate a package; the
+        existing scheduling authority creates and manages visits.
       </p>
       <form onSubmit={preview} className="mt-4 space-y-4">
         <fieldset
@@ -218,7 +230,7 @@ export function MonthlyPackageEstimator({
           aria-live="polite"
         >
           <p className="font-semibold">
-            Estimate only — booking is unavailable
+            Package estimate and purchase preview
           </p>
           <p className="mt-2">
             {formatDate(result.preview.activation_date)} to{" "}
@@ -274,6 +286,26 @@ export function MonthlyPackageEstimator({
             {!result.preview.schedule_supported &&
               " This configuration needs a scheduling policy before it can be offered."}
           </p>
+          {addressId && cookId && partySize && selectedItems && selectedItems.length > 0 && (
+            <MonthlyPackagePurchase
+              amountPaise={result.preview.price_paise}
+              visitCount={result.preview.visit_count}
+              startDate={result.preview.activation_date}
+              expiryDate={result.preview.expiry_date}
+              entitlementInput={{
+                addressId,
+                cookId,
+                frequency,
+                startDate,
+                weeklyOff,
+                startTimes: frequency === "monthly_once" ? [firstTime] : [firstTime, secondTime],
+                durations: frequency === "monthly_once" ? [firstDuration] : [firstDuration, secondDuration],
+                partySize,
+                assignmentMode: assignmentMode ?? "choose",
+                selectedItems,
+              }}
+            />
+          )}
           <p className="mt-2">
             You provide groceries; their cost is excluded. No taxes, fees or
             discounts are included. Unused visits expire at the end of the

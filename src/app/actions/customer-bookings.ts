@@ -435,6 +435,16 @@ export async function cancelCustomerBooking(
     throw new Error("The cancelled booking response is missing its ID.");
   }
 
+  const packageConsumption = await supabase.rpc(
+    "consume_cancelled_monthly_package_visit",
+    { p_booking_id: data },
+  );
+  if (packageConsumption.error) {
+    throw new Error("The booking was cancelled but its package visit needs reconciliation.", {
+      cause: packageConsumption.error,
+    });
+  }
+
   revalidatePath("/customer/bookings");
   return { bookingId: data };
 }

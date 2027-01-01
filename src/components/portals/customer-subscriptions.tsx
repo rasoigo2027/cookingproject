@@ -31,6 +31,11 @@ export async function CustomerSubscriptions() {
       booking.schedule_type === "recurring" && booking.status === "confirmed",
   );
   const now = new Date();
+  const entitlementsResult = await supabase
+    .from("monthly_package_entitlements")
+    .select("id, frequency, start_date, expiry_date, total_visits, used_visits, remaining_visits, status, payment_status")
+    .eq("customer_id", userId)
+    .order("created_at", { ascending: false });
 
   return (
     <PortalShell kind="customer" section="subscriptions">
@@ -38,6 +43,41 @@ export async function CustomerSubscriptions() {
         A compact overview of your recurring cooking visits. Open Bookings to
         change timing, cook, address, or cancel a plan.
       </p>
+      {entitlementsResult.error && (
+        <p role="alert" className="mt-5 text-sm text-red-800">
+          Package history could not be loaded.
+        </p>
+      )}
+      {(entitlementsResult.data ?? []).length > 0 && (
+        <section className="mt-6" aria-labelledby="package-entitlements">
+          <h2 id="package-entitlements" className="font-serif text-2xl">
+            Monthly packages
+          </h2>
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            {(entitlementsResult.data ?? []).map((entitlement) => (
+              <article
+                key={entitlement.id}
+                className="rg-card border-border p-5"
+              >
+                <p className="text-accent text-xs font-bold uppercase">
+                  {entitlement.frequency === "monthly_once"
+                    ? "Once daily"
+                    : "Twice daily"}
+                </p>
+                <p className="mt-2 font-serif text-2xl">
+                  {entitlement.remaining_visits} of {entitlement.total_visits} visits
+                </p>
+                <p className="text-muted-foreground mt-2 text-sm">
+                  {entitlement.start_date} to {entitlement.expiry_date}
+                </p>
+                <p className="mt-2 text-sm">
+                  Status: {entitlement.status} · Payment: {entitlement.payment_status}
+                </p>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       {subscriptions.length === 0 ? (
         <div className="border-border bg-background mt-8 rounded-2xl border border-dashed p-6">

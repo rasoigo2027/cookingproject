@@ -580,6 +580,18 @@ The committed source is `docs/rasoigo-food-catalogue-pune.json`. Regenerate the 
 A subsequent migration creates a private `profile-photos` Storage bucket. Authenticated Storage policies require the first object path segment to match `auth.uid()`, so a user's files must be stored under `<user-id>/<filename>`.
 
 Migrations are the source of truth. Add changes as new timestamped SQL files rather than editing an already-applied migration. Review grants, RLS policies, defaults, and destructive operations before applying schema changes to any hosted database.
+
+### Phase 3 monthly package lifecycle
+
+Migration `20270108000100_monthly_package_entitlement_lifecycle.sql` adds
+durable package entitlements, occurrence links, package purchase/Test Mode
+order records, verified-payment activation and immutable entitlement audit
+records. It preserves the existing one-time Razorpay Test Mode primitives and
+does not add a second payment or scheduling engine. Package visits are linked
+to existing occurrence records, and customer cancellations consume visits.
+RasoiGo/cook restorations restore visits through the existing protected
+restoration RPC. Monthly entitlements expire without rollover; no auto-renewal
+or real refund/payout behavior is enabled.
 ### Phase targeted gap closure
 
 Migration `20270105000100_rise_targeted_gap_closure.sql` adds three service-role

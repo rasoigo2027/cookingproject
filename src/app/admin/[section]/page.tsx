@@ -30,6 +30,7 @@ import { PortalShell } from "@/components/portals/portal-shell";
 import { isFinancialApproverEmail, requireAdminSession } from "@/lib/supabase/admin-session";
 import { getServiceBasePrices } from "@/lib/service-pricing-settings";
 import { getRiseHourlyRates } from "@/lib/rise-pricing-settings";
+import { AdminMonthlyPackageEntitlements } from "@/components/portals/admin-monthly-package-entitlements";
 
 const adminSections = new Set([
   "overview",
@@ -151,6 +152,7 @@ export default async function AdminSection({
         </p>
         <AdminServicePricing initialPrices={initialPrices} />
         <AdminMonthlyPackagePricing settings={packagePricing.data} />
+        <AdminMonthlyPackageEntitlements admin={admin} />
         <AdminServiceDurations options={durationOptions} />
         <AdminRisePricing rates={riseRates} />
       </PortalShell>

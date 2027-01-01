@@ -29,6 +29,94 @@ type ServiceHistoryRow = {
 export type Database = {
   public: {
     Tables: {
+      monthly_package_test_orders: {
+        Row: {
+          entitlement_id: string;
+          customer_id: string;
+          amount_paise: number;
+          currency: "INR";
+          key_id: string;
+          receipt: string;
+          claim_id: string;
+          status: "creating" | "created" | "unknown";
+          provider_order_id: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      monthly_package_test_verified_payments: {
+        Row: {
+          provider_payment_id: string;
+          entitlement_id: string;
+          customer_id: string;
+          provider_order_id: string;
+          amount_paise: number;
+          currency: "INR";
+          verified_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      monthly_package_entitlements: {
+        Row: {
+          id: string;
+          customer_id: string;
+          address_id: string;
+          cook_id: string;
+          booking_id: string | null;
+          frequency: "monthly_once" | "monthly_twice";
+          start_date: string;
+          expiry_date: string;
+          weekly_off: number;
+          start_times: string[];
+          durations: number[];
+          selected_items: Json;
+          party_size: number;
+          assignment_mode: "choose" | "auto";
+          amount_paise: number;
+          currency: "INR";
+          pricing_version: number;
+          quote_snapshot: Json;
+          request_id: string;
+          total_visits: number;
+          used_visits: number;
+          remaining_visits: number;
+          status: "pending_payment" | "active" | "exhausted" | "expired" | "cancelled" | "review_required";
+          payment_status: "pending" | "verified" | "failed" | "review_required";
+          payment_reference: string | null;
+          activated_at: string | null;
+          expired_at: string | null;
+          cancelled_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      monthly_package_entitlement_visits: {
+        Row: {
+          id: string;
+          entitlement_id: string;
+          booking_id: string | null;
+          occurrence_id: string | null;
+          service_date: string;
+          visit_slot: number;
+          start_time: string;
+          end_time: string;
+          duration_minutes: number;
+          status: "scheduled" | "completed" | "cancelled" | "restored" | "expired" | "review_required";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       cook_availability_overrides: {
         Row: {
           id: string;
@@ -1962,6 +2050,61 @@ export type Database = {
           duration_minutes: number;
           pricing_version: number;
         }[];
+      };
+      create_monthly_package_entitlement: {
+        Args: {
+          p_request_id: string;
+          p_address_id: string;
+          p_cook_id: string;
+          p_assignment_mode: "choose" | "auto";
+          p_frequency: "monthly_once" | "monthly_twice";
+          p_start_date: string;
+          p_weekly_off: number;
+          p_start_times: string[];
+          p_durations: number[];
+          p_party_size: number;
+          p_selected_items: Json;
+        };
+        Returns: Json;
+      };
+      reserve_monthly_package_order: {
+        Args: { p_entitlement_id: string; p_customer_id: string; p_key_id: string };
+        Returns: {
+          outcome: string;
+          amount_paise: number;
+          currency: "INR";
+          receipt: string;
+          claim_id: string | null;
+          provider_order_id: string | null;
+        }[];
+      };
+      complete_monthly_package_order: {
+        Args: {
+          p_entitlement_id: string;
+          p_customer_id: string;
+          p_claim_id: string;
+          p_provider_order_id: string;
+          p_amount_paise: number;
+          p_currency: "INR";
+          p_receipt: string;
+        };
+        Returns: undefined;
+      };
+      activate_monthly_package_payment: {
+        Args: {
+          p_entitlement_id: string;
+          p_customer_id: string;
+          p_order_id: string;
+          p_payment_id: string;
+          p_key_id: string;
+          p_amount_paise: number;
+          p_currency: "INR";
+        };
+        Returns: string;
+      };
+      consume_cancelled_monthly_package_visit: {
+        Args: { p_booking_id: string };
+        Returns: number;
       };
       create_one_time_booking_with_quote: {
         Args: {

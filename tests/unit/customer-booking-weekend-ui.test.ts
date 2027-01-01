@@ -10,6 +10,7 @@ vi.mock("@/app/actions/customer-bookings", () => ({
   previewOneTimeQuote: vi.fn(),
   searchAvailableCooks: vi.fn(),
 }));
+vi.mock("server-only", () => ({}));
 
 import { CustomerBookingForm } from "@/components/portals/customer-booking-form";
 import { customerBookingRequestSchema } from "@/lib/validation/customer-booking";

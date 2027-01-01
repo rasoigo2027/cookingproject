@@ -349,7 +349,14 @@ export function CustomerBookingForm({
   if (addresses.length === 0) {
     return (
       <div className="mt-8 max-w-3xl">
-        <MonthlyPackageEstimator enabledDurations={enabledDurations} />
+        <MonthlyPackageEstimator
+          enabledDurations={enabledDurations}
+          addressId={addressId || undefined}
+          cookId={cookId || undefined}
+          partySize={partySize ?? undefined}
+          selectedItems={selectedMenuItems}
+          assignmentMode={assignmentMode}
+        />
         <div className="border-border bg-background mt-7 rounded-2xl border p-6">
           <p className="font-semibold">Add a service address first</p>
           <p className="text-muted-foreground mt-2 leading-relaxed">
@@ -368,7 +375,14 @@ export function CustomerBookingForm({
 
   return (
     <div className="mt-8 max-w-3xl">
-      <MonthlyPackageEstimator enabledDurations={enabledDurations} />
+      <MonthlyPackageEstimator
+        enabledDurations={enabledDurations}
+        addressId={addressId || undefined}
+        cookId={cookId || undefined}
+        partySize={partySize ?? undefined}
+        selectedItems={selectedMenuItems}
+        assignmentMode={assignmentMode}
+      />
       <form
         onSubmit={
           hasCookCandidates ? findCooksForPartySize : findMinimumDurationCooks
