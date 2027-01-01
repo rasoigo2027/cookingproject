@@ -41,6 +41,67 @@ const packageInput = {
   ],
 };
 
+const verificationInput = {
+  entitlementId: "d3000000-0000-4000-8000-000000000004",
+  orderId: "order_PackageFixture",
+  paymentId: "pay_PackageFixture",
+  signature: "a".repeat(64),
+};
+
+function setupVerification(options: {
+  payment?: Record<string, unknown>;
+  entitlement?: Record<string, unknown> | null;
+  order?: Record<string, unknown> | null;
+  signatureValid?: boolean;
+  activationStatus?: string;
+} = {}) {
+  const payment = {
+    id: verificationInput.paymentId,
+    entity: "payment",
+    order_id: verificationInput.orderId,
+    amount: 349900,
+    currency: "INR",
+    status: "captured",
+    captured: true,
+    amount_refunded: 0,
+    refund_status: null,
+    ...options.payment,
+  };
+  const entitlement = options.entitlement === undefined
+    ? { id: verificationInput.entitlementId, customer_id: "customer", amount_paise: 349900, currency: "INR" }
+    : options.entitlement;
+  const order = options.order === undefined
+    ? { provider_order_id: verificationInput.orderId, amount_paise: 349900, currency: "INR" }
+    : options.order;
+  const fetch = vi.fn().mockResolvedValue(payment);
+  const verifyPaymentSignature = vi.fn().mockReturnValue(options.signatureValid ?? true);
+  const rpc = vi.fn().mockResolvedValue({ data: options.activationStatus ?? "active", error: null });
+  const customerFilter = vi.fn(() => ({
+    maybeSingle: vi.fn().mockResolvedValue({
+      data: entitlement,
+      error: null,
+    }),
+  }));
+  const from = vi.fn((table: string) => ({
+    select: vi.fn(() => ({
+      eq: vi.fn(() => ({
+        eq: table === "monthly_package_entitlements"
+          ? customerFilter
+          : vi.fn(() => ({
+              maybeSingle: vi.fn().mockResolvedValue({ data: order, error: null }),
+            })),
+      })),
+    })),
+  }));
+  mocks.createAdmin.mockReturnValue({ from, rpc });
+  mocks.razorpay.mockReturnValue({
+    keyId: "rzp_test_Fixture",
+    verifyPaymentSignature,
+    client: { payments: { fetch } },
+  });
+  return { rpc, fetch, customerFilter };
+}
+
 describe("monthly package purchase", () => {
   beforeEach(() => {
     mocks.session.mockReset().mockResolvedValue({ userId: "customer" });
@@ -149,6 +210,60 @@ describe("monthly package purchase", () => {
       paymentId: "pay_PackageFixture",
       signature: "a".repeat(64),
     });
+    expect(result.status).toBe("review_required");
+  });
+
+  it("activates only a matching captured payment", async () => {
+    const { rpc } = setupVerification();
+    const result = await verifyMonthlyPackagePayment(verificationInput);
+    expect(result.status).toBe("verified");
+    expect(rpc).toHaveBeenCalledWith(
+      "activate_monthly_package_payment",
+      expect.objectContaining({
+        p_customer_id: "customer",
+        p_entitlement_id: verificationInput.entitlementId,
+        p_order_id: verificationInput.orderId,
+        p_payment_id: verificationInput.paymentId,
+        p_amount_paise: 349900,
+      }),
+    );
+  });
+
+  it.each([
+    ["different payment", { id: "pay_Other" }],
+    ["wrong entity", { entity: "order" }],
+    ["wrong amount", { amount: 349901 }],
+    ["wrong currency", { currency: "USD" }],
+    ["uncaptured payment", { status: "authorized", captured: false }],
+    ["refunded payment", { amount_refunded: 1 }],
+    ["unknown refund state", { refund_status: undefined }],
+  ])("rejects a provider response with %s", async (_description, payment) => {
+    const { rpc } = setupVerification({ payment });
+    const result = await verifyMonthlyPackagePayment(verificationInput);
+    expect(result.status).toBe("review_required");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid signature before fetching or activating", async () => {
+    const { rpc, fetch } = setupVerification({ signatureValid: false });
+    const result = await verifyMonthlyPackagePayment(verificationInput);
+    expect(result.status).toBe("error");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects an entitlement not owned by the customer", async () => {
+    const { rpc, fetch, customerFilter } = setupVerification({ entitlement: null });
+    const result = await verifyMonthlyPackagePayment(verificationInput);
+    expect(result.status).toBe("error");
+    expect(customerFilter).toHaveBeenCalledWith("customer_id", "customer");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("does not report verification for a non-active RPC result", async () => {
+    setupVerification({ activationStatus: "cancelled" });
+    const result = await verifyMonthlyPackagePayment(verificationInput);
     expect(result.status).toBe("review_required");
   });
 });

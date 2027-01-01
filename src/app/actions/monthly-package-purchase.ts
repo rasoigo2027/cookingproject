@@ -165,7 +165,9 @@ export async function verifyMonthlyPackagePayment(input: unknown) {
     order.error ||
     !order.data ||
     order.data.provider_order_id !== parsed.data.orderId ||
-    order.data.amount_paise !== entitlement.data.amount_paise
+    order.data.amount_paise !== entitlement.data.amount_paise ||
+    order.data.currency !== "INR" ||
+    entitlement.data.currency !== order.data.currency
   )
     return { status: "error" as const, message: "Package order needs review." };
   if (!razorpay.verifyPaymentSignature(
@@ -178,16 +180,22 @@ export async function verifyMonthlyPackagePayment(input: unknown) {
   try {
     payment = await razorpay.client.payments.fetch(parsed.data.paymentId);
   } catch {
+    console.error("Razorpay package payment status is unavailable.");
     return { status: "review_required" as const, message: "Payment status is temporarily unavailable." };
   }
   const parsedPayment = razorpayTestProviderPaymentSchema.safeParse(payment);
   if (
     !parsedPayment.success ||
+    parsedPayment.data.entity !== "payment" ||
+    parsedPayment.data.id !== parsed.data.paymentId ||
     parsedPayment.data.status !== "captured" ||
     parsedPayment.data.captured !== true ||
     parsedPayment.data.order_id !== parsed.data.orderId ||
     parsedPayment.data.amount !== entitlement.data.amount_paise ||
-    parsedPayment.data.currency !== "INR"
+    parsedPayment.data.currency !== order.data.currency ||
+    parsedPayment.data.amount_refunded !== 0 ||
+    (parsedPayment.data.refund_status !== null &&
+      parsedPayment.data.refund_status !== "null")
   )
     return { status: "review_required" as const, message: "Payment needs reconciliation." };
   const activated = await admin.rpc("activate_monthly_package_payment", {
@@ -199,7 +207,11 @@ export async function verifyMonthlyPackagePayment(input: unknown) {
     p_amount_paise: entitlement.data.amount_paise,
     p_currency: "INR",
   });
-  if (activated.error)
+  if (activated.error) {
+    console.error("Unable to activate the monthly package payment.");
     return { status: "error" as const, message: "Package entitlement could not be activated." };
+  }
+  if (activated.data !== "active")
+    return { status: "review_required" as const, message: "Package activation needs review." };
   return { status: "verified" as const, entitlementId: parsed.data.entitlementId };
 }
