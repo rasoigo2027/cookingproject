@@ -865,7 +865,7 @@ export function CustomerBookingForm({
                         </p>
                         {frequency === "weekly" && (
                           <p className="text-muted-foreground mt-1 text-sm">
-                            Weekly off: Sunday ·{" "}
+                            Automatically scheduled six days per week ·{" "}
                             {weeklyVisitFrequency === "twice"
                               ? "12 visits per week"
                               : "6 visits per week"}

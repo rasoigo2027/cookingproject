@@ -12,7 +12,6 @@ const purchaseSchema = z.object({
   cookId: z.uuid(),
   frequency: z.enum(["monthly_once", "monthly_twice"]),
   startDate: z.iso.date(),
-  weeklyOff: z.number().int().min(1).max(7),
   startTimes: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)).min(1).max(2),
   durations: z.array(z.number().int().min(1).max(150)).min(1).max(2),
   partySize: z.number().int().min(1).max(8),
@@ -35,6 +34,7 @@ export async function createMonthlyPackagePurchase(input: unknown) {
     return { error: "Test payments are not configured." };
   const admin = createAdminClient();
   const requestId = randomUUID();
+  const weeklyOff = 7;
   const created = await admin.rpc("create_monthly_package_entitlement", {
     p_request_id: requestId,
     p_address_id: parsed.data.addressId,
@@ -42,7 +42,7 @@ export async function createMonthlyPackagePurchase(input: unknown) {
     p_assignment_mode: parsed.data.assignmentMode,
     p_frequency: parsed.data.frequency,
     p_start_date: parsed.data.startDate,
-    p_weekly_off: parsed.data.weeklyOff,
+    p_weekly_off: weeklyOff,
     p_start_times: parsed.data.startTimes,
     p_durations: parsed.data.durations,
     p_party_size: parsed.data.partySize,

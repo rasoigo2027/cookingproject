@@ -13,16 +13,6 @@ export const weeklyScheduleOptions = [
     label: "Six days (Monday – Saturday)",
     weekdays: weeklyScheduleWeekdays.sixdays,
   },
-  {
-    value: "weekdays",
-    label: "Weekdays (Monday – Friday)",
-    weekdays: weeklyScheduleWeekdays.weekdays,
-  },
-  {
-    value: "weekends",
-    label: "Weekends (Saturday – Sunday)",
-    weekdays: weeklyScheduleWeekdays.weekends,
-  },
 ] as const;
 
 export type BookingFrequency = "one_time" | "weekly" | "monthly";
@@ -154,7 +144,7 @@ export const customerBookingRequestSchema = z
       frequency: z.literal("weekly"),
       serviceDate: z.null(),
       subscriptionStartDate: z.iso.date(),
-      weeklySchedule: z.enum(["sixdays", "weekdays", "weekends"]),
+      weeklySchedule: z.literal("sixdays"),
     }),
     z.object({
       ...scheduleFields,

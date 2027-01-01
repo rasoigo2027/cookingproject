@@ -676,6 +676,8 @@ export type Database = {
           weekdays: number[] | null;
           start_time: string;
           end_time: string;
+          second_start_time?: string | null;
+          second_end_time?: string | null;
           service_duration_minutes: number;
           optional_duration_selected: boolean;
           assignment_mode: string;
@@ -698,6 +700,8 @@ export type Database = {
           weekdays?: number[] | null;
           start_time: string;
           end_time: string;
+          second_start_time?: string | null;
+          second_end_time?: string | null;
           assignment_mode: string;
           selected_items?: Json;
           status?: string;
@@ -718,6 +722,8 @@ export type Database = {
           weekdays?: number[] | null;
           start_time?: string;
           end_time?: string;
+          second_start_time?: string | null;
+          second_end_time?: string | null;
           assignment_mode?: string;
           selected_items?: Json;
           status?: string;
@@ -1981,6 +1987,18 @@ export type Database = {
           visit_count: number;
           total: number;
         }[];
+      };
+      get_automatic_weekly_off_day: {
+        Args: Record<string, never>;
+        Returns: number;
+      };
+      set_weekly_twice_daily_slots: {
+        Args: {
+          p_booking_id: string;
+          p_second_start_time: string;
+          p_second_end_time: string;
+        };
+        Returns: undefined;
       };
       calculate_monthly_package_terms: {
         Args: {

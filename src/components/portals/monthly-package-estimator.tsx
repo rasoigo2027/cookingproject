@@ -80,7 +80,7 @@ export function MonthlyPackageEstimator({
   return (
     <section>
       <p className="text-muted-foreground text-sm leading-relaxed">
-        Choose once daily or twice daily. RasoiGo sets Sunday as the weekly off.
+        Choose once daily or twice daily. RasoiGo generates the service schedule automatically.
       </p>
       <form onSubmit={preview} className="mt-4 space-y-4">
         <fieldset
@@ -220,16 +220,6 @@ export function MonthlyPackageEstimator({
               </ol>
             </details>
           )}
-          <p className="mt-2">
-            Planned non-service dates:{" "}
-            {result.preview.weekly_off_dates.map(formatDate).join(", ") ||
-              "not yet available"}
-            .{" "}
-            {result.preview.duration_days === 30 &&
-              " Any fifth occurrence of the chosen weekday is a service day."}
-            {!result.preview.schedule_supported &&
-              " This configuration needs a scheduling policy before it can be offered."}
-          </p>
           {addressId && cookId && partySize && selectedItems && selectedItems.length > 0 && (
             <MonthlyPackagePurchase
               amountPaise={result.preview.price_paise}

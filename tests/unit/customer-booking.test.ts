@@ -39,23 +39,21 @@ describe("customerBookingRequestSchema", () => {
       frequency: "weekly",
       serviceDate: null,
       subscriptionStartDate: "2030-01-01",
-      weeklySchedule: "weekdays",
+      weeklySchedule: "sixdays",
     };
-    const weekdays = customerBookingRequestSchema.safeParse(request);
-    expect(weekdays.success).toBe(true);
-    if (weekdays.success) {
-      expect(weekdays.data.scheduleType).toBe("recurring");
-      expect(weekdays.data.weekdays).toEqual([1, 2, 3, 4, 5]);
+    const sixDays = customerBookingRequestSchema.safeParse(request);
+    expect(sixDays.success).toBe(true);
+    if (sixDays.success) {
+      expect(sixDays.data.scheduleType).toBe("recurring");
+      expect(sixDays.data.weekdays).toEqual([1, 2, 3, 4, 5, 6]);
     }
 
-    const weekends = customerBookingRequestSchema.safeParse({
-      ...request,
-      weeklySchedule: "weekends",
-    });
-    expect(weekends.success).toBe(true);
-    if (weekends.success) {
-      expect(weekends.data.weekdays).toEqual([6, 7]);
-    }
+    expect(
+      customerBookingRequestSchema.safeParse({
+        ...request,
+        weeklySchedule: "weekdays",
+      }).success,
+    ).toBe(false);
 
     expect(
       customerBookingRequestSchema.safeParse({
@@ -63,7 +61,7 @@ describe("customerBookingRequestSchema", () => {
         weeklySchedule: null,
       }).success,
     ).toBe(false);
-    expect(weeklyScheduleOptions).toHaveLength(3);
+    expect(weeklyScheduleOptions).toHaveLength(1);
   });
 
   it("accepts monthly bookings without weekly days", () => {

@@ -72,7 +72,6 @@ export async function previewOneTimeQuote(
 const packagePreviewSchema = z.object({
   startDate: z.iso.date(),
   frequency: z.enum(["monthly_once", "monthly_twice"]),
-  weeklyOff: z.number().int().min(1).max(7),
   startTimes: z
     .array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/))
     .min(1)
@@ -88,10 +87,10 @@ export async function previewMonthlyPackage(input: unknown): Promise<{
   const { supabase } = await requireCustomerSession();
   const parsed = packagePreviewSchema.safeParse(input);
   if (!parsed.success) {
-    return { error: "Check the start date, package and weekly off." };
+    return { error: "Check the start date, package and visit times." };
   }
-  const { startDate, frequency, weeklyOff, startTimes, durations } =
-    parsed.data;
+  const { startDate, frequency, startTimes, durations } = parsed.data;
+  const weeklyOff = 7;
   const slots = frequency === "monthly_once" ? 1 : 2;
   if (startTimes.length !== slots || durations.length !== slots) {
     return { error: "Choose a start time and duration for each visit." };
@@ -682,18 +681,23 @@ export async function createCustomerBooking(
     parsedRequest.data.frequency === "weekly" &&
     parsedVisitSlots.success
   ) {
-    const secondRequest = {
-      ...parsedRequest.data,
-      startTime: parsedVisitSlots.data.secondStartTime,
-    };
-    const second = await createCustomerBookingRecord(
-      supabase,
-      secondRequest,
-      parsedAssignment.data.mode,
-      parsedAssignment.data.cookId,
-      parsedMenuSelection.data,
+    const secondEndTime = getEndTimeForDuration(
+      parsedVisitSlots.data.secondStartTime,
+      parsedRequest.data.serviceDurationMinutes ??
+        getBookingDurationMinutes(parsedRequest.data.partySize),
     );
-    if (second.error || !second.data) {
+    if (!secondEndTime) {
+      await cancelCustomerBookingRecord(supabase, data);
+      return {
+        error: "The second weekly visit could not be scheduled. Choose a valid second time.",
+      };
+    }
+    const secondSlot = await supabase.rpc("set_weekly_twice_daily_slots", {
+      p_booking_id: data,
+      p_second_start_time: parsedVisitSlots.data.secondStartTime,
+      p_second_end_time: secondEndTime,
+    });
+    if (secondSlot.error) {
       await cancelCustomerBookingRecord(supabase, data);
       return {
         error:

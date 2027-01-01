@@ -10,7 +10,6 @@ import { previewMonthlyPackage } from "@/app/actions/customer-bookings";
 const input = {
   startDate: "2030-01-01",
   frequency: "monthly_once",
-  weeklyOff: 1,
   startTimes: ["09:15"],
   durations: [60],
 };
@@ -44,7 +43,7 @@ describe("monthly package preview", () => {
     expect(rpc).toHaveBeenCalledWith("preview_monthly_package_occurrences", {
       p_start_date: "2030-01-01",
       p_frequency: "monthly_once",
-      p_weekly_off: 1,
+      p_weekly_off: 7,
       p_start_times: ["09:15"],
       p_durations: [60],
     });
