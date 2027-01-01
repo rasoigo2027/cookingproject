@@ -267,8 +267,6 @@ declare
   first_duration smallint;
   per_visit integer;
   base_price integer;
-  per_visit integer;
-  base_price integer;
 begin
   select * into entitlement from public.monthly_package_entitlements
     where id=p_entitlement_id and customer_id=p_customer_id for update;
