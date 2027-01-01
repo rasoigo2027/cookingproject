@@ -47,6 +47,7 @@ export async function createMonthlyPackagePurchase(input: unknown) {
   const weeklyOff = weeklyOffResult.data;
   const created = await admin.rpc("create_monthly_package_entitlement", {
     p_request_id: requestId,
+    p_customer_id: userId,
     p_address_id: parsed.data.addressId,
     p_cook_id: parsed.data.cookId,
     p_assignment_mode: parsed.data.assignmentMode,

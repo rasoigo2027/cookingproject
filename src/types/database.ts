@@ -2127,6 +2127,7 @@ export type Database = {
       create_monthly_package_entitlement: {
         Args: {
           p_request_id: string;
+          p_customer_id: string;
           p_address_id: string;
           p_cook_id: string;
           p_assignment_mode: "choose" | "auto";
